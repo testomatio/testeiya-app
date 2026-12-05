@@ -16,7 +16,7 @@ import {
 import { buildSystemPrompt } from "../prompt/system-prompt.js";
 import { pathClis } from "../prompt/clis.js";
 import { PACKAGE_ROOT, PI_STATE_DIR, TESTEIYA_HOME } from "./env.js";
-import { langfuseConfig } from "./langfuse.js";
+import { langfuseConfig, stampRelease } from "./langfuse.js";
 import { hasMcp, envMcpServers, mcpConfig, tmsAccess } from "./mcp.js";
 import { applyEnvKeys, resolveModel } from "./model.js";
 import { createExtractTool, createSetResultTool, type ExtractField, type RunResult } from "./result.js";
@@ -27,7 +27,10 @@ import { sessionModel } from "./sessions.js";
 export const BUNDLED_SKILLS_DIR = join(PACKAGE_ROOT, "skills");
 
 const ATTRIBUTION_EXTENSION = extensionPath("attribution-extension");
-const LANGFUSE_EXTENSION = extensionPath("langfuse-extension");
+// The official Langfuse plugin ships raw TypeScript; pi loads it through its manifest.
+const LANGFUSE_EXTENSION = dirname(
+  createRequire(import.meta.url).resolve("@langfuse/pi-observability-plugin/package.json")
+);
 // The package root: pi loads it through its `pi.extensions` manifest.
 const SUBAGENTS_EXTENSION = dirname(createRequire(import.meta.url).resolve("pi-subagents"));
 
@@ -76,7 +79,10 @@ export async function createTesteiyaSession(options: SessionOptions): Promise<Cr
   });
 
   const extensionPaths: string[] = [ATTRIBUTION_EXTENSION, SUBAGENTS_EXTENSION];
-  if (langfuseConfig()) extensionPaths.push(LANGFUSE_EXTENSION);
+  if (langfuseConfig()) {
+    stampRelease();
+    extensionPaths.push(LANGFUSE_EXTENSION);
+  }
   // pi's CLI loads these as built-ins; SDK sessions only get what is listed here.
   const extensionFactories: ExtensionFactory[] = [createCodemodeExtension({ models: false })];
   const connectedMcps: string[] = [];
