@@ -795,14 +795,18 @@ LANGFUSE_PUBLIC_KEY=pk-lf-xxx LANGFUSE_SECRET_KEY=sk-lf-xxx \
   testeiya task "Review this pull request as a QA engineer"
 ```
 
-One trace per run: the task at the root, a generation for every model call with
-its tokens and cost, an observation for every tool call with its arguments and
-result. Runs of the same session share a session id, so a task and its follow-up
-read as one thread. `testeiya doctor` says whether tracing is on and which file
-the keys came from.
+Tracing is the official
+[Langfuse pi plugin](https://github.com/langfuse/pi-observability-plugin)
+(`@langfuse/pi-observability-plugin`). Each prompt becomes a trace, with a
+generation for every model call (tokens and cost) and an observation for every
+tool call. Runs of the same session share a session id, so a task and its
+follow-up read as one thread. Traces carry `testeiya@<version>` as their
+release unless `LANGFUSE_RELEASE` is set. The plugin's other variables work
+too: `LANGFUSE_TRACING_ENVIRONMENT`, `LANGFUSE_USER_ID`, and
+`LANGFUSE_TRACING_ENABLED=false` to switch tracing off. `testeiya doctor` says
+whether tracing is on and which file the keys came from.
 
-Without both keys nothing is sent and nothing is installed for it — the trace is
-plain OTLP JSON over `fetch`, so an install carries no OpenTelemetry SDK.
+Without both keys the plugin is not loaded and nothing is sent.
 
 ## Skills
 

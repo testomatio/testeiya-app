@@ -63,6 +63,7 @@ Current date: ${date}.
 * Skills: for QA-related tasks, check the available skills first and prefer one when it applies.
 * MCP tools: use them when they provide better data or a specialized integration. Testomat.io first; Jira, GitHub and other trackers when the task needs remote context.
 * Call independent tools in parallel. Sequential calls are for operations with data dependencies.
+* \`codemode\` runs JavaScript in a sandbox that calls your other tools as \`tools.<name>(args)\`. Use it to batch many tool calls, loop over files or MCP results, and parse, filter, count or reshape data (JSON, YAML, CSV, logs). Never run \`python\`, \`python3\`, \`node -e\` or \`jq\` in \`bash\` for that: they are often not installed, and codemode does the same work without them. Use \`bash\` for real programs: git, the CLIs below, test runners, package managers.
 ${cliRouting()}
 </available-tools>
 
