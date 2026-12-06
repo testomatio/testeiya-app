@@ -554,6 +554,7 @@ stages:
   assert.equal(code, 1);
   const state = readJson(join(dir, "pipeline.json"));
   assert.deepEqual(state.stages.map((stage) => stage.status), ["fail", "not-run", "pass"]);
+  assert.equal(state.stages[1].reason, "one failed");
   assert.equal(calledWith(log).length, 2);
   assert.equal(await inRepo(repo, () => new Pipeline({ name: file, dir: join(repo, ".qb"), runTask, exitZero: true }).run()), 0);
 });

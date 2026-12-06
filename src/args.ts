@@ -144,6 +144,7 @@ Where the report goes
   run.json        the run envelope: verdict, reason, report, tokens, session id
   gh:pr-comment   posted on this branch's pull request, through the GitHub CLI
   gh:pr#123       posted on that pull request
+  gh:issue#42     posted on that issue
 
   --footer adds a line under the report and --header adds one above. Both go
   wherever the report goes: stdout, the file, the posted comment. Use --footer

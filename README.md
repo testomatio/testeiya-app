@@ -565,6 +565,7 @@ testeiya task "<task>" --output report.md --output run.json --output gh:pr-comme
 | `run.json` | the run envelope: verdict, reason, report, tokens, session id |
 | `gh:pr-comment` | posted on this branch's pull request |
 | `gh:pr#123` | posted on that pull request |
+| `gh:issue#42` | posted on that issue |
 
 Posting uses the GitHub CLI and resolves the PR number from `GITHUB_EVENT_PATH`,
 `GITHUB_REF`, or `gh pr view`. On a push with no PR of its own, like a merge to

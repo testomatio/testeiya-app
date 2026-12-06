@@ -238,7 +238,8 @@ export class Pipeline {
     this.launcher.watchInterrupt();
     state.save();
 
-    let stopped = false;
+    // Why the stages after it do not run, like "Requirements failed"; empty while they still do.
+    let stopped = "";
     for (const [index, stage] of stages.entries()) {
       const record = state.record.stages[index]!;
       if (record.status === "pass" || record.status === "fail") {
@@ -247,12 +248,13 @@ export class Pipeline {
       }
       if (stopped) {
         record.status = "not-run";
+        record.reason = stopped;
         continue;
       }
 
       if (!values.stageRuns(stage.id)) {
         stage.skip(record, values.reason(stage.spec.when, stage.spec.condition));
-        stopped = stage.stopsOn("gate");
+        if (stage.stopsOn("gate")) stopped = `${stage.spec.title} was skipped`;
         state.save();
         continue;
       }
@@ -266,8 +268,8 @@ export class Pipeline {
       state.save();
       const status = record.status as Status;
       if (status === "interrupted") break;
-      if ((status === "broken" || status === "timeout") && !stage.spec.optional) stopped = true;
-      if (status === "fail" && stage.stopsOn("fail")) stopped = true;
+      if ((status === "broken" || status === "timeout") && !stage.spec.optional) stopped = `${stage.spec.title} ended ${status}`;
+      if (status === "fail" && stage.stopsOn("fail")) stopped = `${stage.spec.title} failed`;
     }
 
     if (this.launcher.interrupted) return this.interrupted(state);

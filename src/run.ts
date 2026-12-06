@@ -20,6 +20,7 @@ import {
   parseDestinations,
   preflight,
   modelName,
+  commentTarget,
   pullRequestNumber,
   threadComments,
   threadName,
@@ -86,10 +87,11 @@ async function execute(options: PrintOptions, control: TaskControl): Promise<Tas
   // read for a session with a next round to catch up, for a pull request to
   // comment on, and in a CI job whose thread rules apply.
   const pr = pullRequestNumber(options.destinations);
+  const target = commentTarget(options.destinations);
   // A pipeline stage that is not the one reporting keeps out of the thread, but
   // still saves its checkpoint so the next round tells it what changed.
   const host = options.noThread ? null : threadHost(process.env);
-  const inThread = Boolean(pr) || Boolean(host);
+  const inThread = Boolean(target) || Boolean(host);
   const wantsRepo = inThread || options.sessionManager.isPersisted();
   const repo = wantsRepo ? await new Git(cwd).repo() : { commit: null, branch: null, remote: null };
 
@@ -105,7 +107,7 @@ async function execute(options: PrintOptions, control: TaskControl): Promise<Tas
   // collapsing this list needs no judgement about which comment is the new one.
   // Its length is also whether this thread already has answers: the prompt
   // wants to know first or continuing before the session is built.
-  const earlier = inThread ? await threadComments(pr, stamp.thread) : [];
+  const earlier = inThread ? await threadComments(target, stamp.thread) : [];
 
   // First or continuing: a checkpoint left by a previous round of this
   // session, or an answer already visible in the thread, makes this a later
@@ -137,7 +139,7 @@ async function execute(options: PrintOptions, control: TaskControl): Promise<Tas
           reportFile: outputPath,
           header: headerFor(options, inThread),
           footer: footerFor(options, model),
-          delivered: Boolean(pr),
+          delivered: Boolean(target),
           threadMode,
         }),
       ];
@@ -338,6 +340,7 @@ function describe(destinations: Destination[]): string[] {
     if (destination.kind === "markdown") lines.push(destination.path);
     if (destination.kind === "json") lines.push(destination.path ?? "stdout (json)");
     if (destination.kind === "gh") lines.push(`pull request #${destination.pr}`);
+    if (destination.kind === "gh-issue") lines.push(`issue #${destination.issue}`);
   }
   return lines;
 }
@@ -468,7 +471,7 @@ async function readIfFresh(path: string, before: string | null): Promise<string 
  * gets a scratch one anyway, and the report file the prompt demands with it.
  */
 function impliedReport(destinations: Destination[]): string | undefined {
-  if (!destinations.some((destination) => destination.kind === "gh")) return undefined;
+  if (!destinations.some((destination) => destination.kind === "gh" || destination.kind === "gh-issue")) return undefined;
   return join(tmpdir(), `testeiya-report-${process.pid}.md`);
 }
 

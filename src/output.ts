@@ -50,9 +50,10 @@ export async function preflight(destinations: Destination[]): Promise<string | n
       const writable = await access(dir, constants.W_OK).then(pass, fail);
       if (!writable) return `cannot write to ${dir}`;
     }
-    if (destination.kind !== "gh") continue;
+    if (destination.kind !== "gh" && destination.kind !== "gh-issue") continue;
     const gh = await run("gh", ["--version"]);
     if (gh.code !== 0) return "gh is not installed — see https://cli.github.com";
+    if (destination.kind === "gh-issue") continue;
     const pr = await resolvePullRequest(destination.pr);
     if (!pr) return "no pull request for this branch or commit — pass gh:pr#<number>";
     destination.pr = pr;
@@ -78,9 +79,9 @@ export async function deliver(
  * no judgement: the answer posted in between cannot be in a list taken before
  * it existed, which is the one thing an agent working the thread cannot know.
  */
-export async function threadComments(pr: number | undefined, thread?: string): Promise<string[]> {
-  if (!pr || !thread) return [];
-  const view = await run("gh", ["pr", "view", String(pr), "--json", "comments"]);
+export async function threadComments(target: CommentTarget | undefined, thread?: string): Promise<string[]> {
+  if (!target || !thread) return [];
+  const view = await run("gh", [target.on, "view", String(target.number), "--json", "comments"]);
   if (view.code !== 0) return [];
   // The trailing space stops `thread=qa` from matching `thread=qa-nightly`.
   const prefix = `${threadMarker(thread)} `;
@@ -149,6 +150,15 @@ export function pullRequestNumber(destinations: Destination[]): number | undefin
   return undefined;
 }
 
+/** The pull request or issue the report is posted on, once `preflight` resolved it. */
+export function commentTarget(destinations: Destination[]): CommentTarget | undefined {
+  for (const destination of destinations) {
+    if (destination.kind === "gh" && destination.pr) return { on: "pr", number: destination.pr };
+    if (destination.kind === "gh-issue") return { on: "issue", number: destination.issue };
+  }
+  return undefined;
+}
+
 /** The model name you would recognise, without the provider namespace. */
 export function modelName(model: string): string {
   return model.slice(model.lastIndexOf("/") + 1);
@@ -186,10 +196,12 @@ async function deliverOne(
     return null;
   }
 
-  const result = await run("gh", ["pr", "comment", String(destination.pr), "--body-file", "-"], {
+  const target = commentTarget([destination]);
+  if (!target) return null;
+  const result = await run("gh", [target.on, "comment", String(target.number), "--body-file", "-"], {
     stdin: envelope.report,
   });
-  if (result.code !== 0) return `gh pr comment failed: ${result.stderr.trim() || result.code}`;
+  if (result.code !== 0) return `gh ${target.on} comment failed: ${result.stderr.trim() || result.code}`;
   await collapse(thread?.earlier ?? []);
   return null;
 }
@@ -225,7 +237,11 @@ function parseGithub(target: string): Destination | string {
     const number = Number(target.slice(3));
     if (Number.isInteger(number) && number > 0) return { kind: "gh", pr: number };
   }
-  return `unknown output "gh:${target}" — use gh:pr-comment or gh:pr#123`;
+  if (target.startsWith("issue#")) {
+    const number = Number(target.slice(6));
+    if (Number.isInteger(number) && number > 0) return { kind: "gh-issue", issue: number };
+  }
+  return `unknown output "gh:${target}" — use gh:pr-comment, gh:pr#123 or gh:issue#123`;
 }
 
 function filePath(destination: Destination): string | undefined {
@@ -341,7 +357,14 @@ export type Destination =
   | { kind: "stdout" }
   | { kind: "markdown"; path: string }
   | { kind: "json"; path?: string }
-  | { kind: "gh"; pr?: number };
+  | { kind: "gh"; pr?: number }
+  | { kind: "gh-issue"; issue: number };
+
+/** Where `gh` posts and reads a thread: `gh pr …` or `gh issue …`. */
+export interface CommentTarget {
+  on: "pr" | "issue";
+  number: number;
+}
 
 export interface RunEnvelope {
   status: "pass" | "fail";

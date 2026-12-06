@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decorate, defaultFooter, defaultHeader, marker, markdownPath, parseDestinations, threadName } from "../dist/src/output.js";
+import { commentTarget, decorate, defaultFooter, defaultHeader, marker, markdownPath, parseDestinations, threadName } from "../dist/src/output.js";
 
 test("no output means markdown on stdout", () => {
   assert.deepEqual(parseDestinations([]), [{ kind: "stdout" }]);
@@ -24,7 +24,15 @@ test("a windows path is not a scheme", () => {
 test("github targets", () => {
   assert.deepEqual(parseDestinations(["gh:pr-comment"]), [{ kind: "gh" }]);
   assert.deepEqual(parseDestinations(["gh:pr#123"]), [{ kind: "gh", pr: 123 }]);
+  assert.deepEqual(parseDestinations(["gh:issue#42"]), [{ kind: "gh-issue", issue: 42 }]);
+  assert.match(parseDestinations(["gh:issue#"]), /gh:issue#123/);
   assert.match(parseDestinations(["gh:whatever"]), /gh:pr-comment/);
+});
+
+test("commentTarget names gh's pr or issue command", () => {
+  assert.deepEqual(commentTarget(parseDestinations(["gh:pr#7"])), { on: "pr", number: 7 });
+  assert.deepEqual(commentTarget(parseDestinations(["gh:issue#42", "report.md"])), { on: "issue", number: 42 });
+  assert.equal(commentTarget(parseDestinations(["gh:pr-comment"])), undefined);
 });
 
 test("only one markdown destination", () => {
