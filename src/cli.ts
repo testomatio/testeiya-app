@@ -105,6 +105,8 @@ async function task(args: CliArgs): Promise<number> {
       noDefaultFooter: args.noDefaultFooter,
       noThread: args.noThread,
       exitZero: args.exitZero,
+      verdict: args.verdict,
+      reason: args.reason,
     },
     { signal: controller.signal }
   );

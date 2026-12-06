@@ -5,6 +5,11 @@ import { Git } from "./git.js";
 import { threadMarker } from "../prompt/thread.js";
 
 const GH_SCHEME = "gh:";
+/** A pull request is an issue to GitHub: this lists the comments of either. */
+const THREAD =
+  "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issueOrPullRequest(number:$number){...on Issue{comments(last:100){nodes{id body isMinimized}}}...on PullRequest{comments(last:100){nodes{id body isMinimized}}}}}}";
+/** Open issues read to find the one a thread already opened. */
+const OPEN_ISSUES = "500";
 const MINIMIZE =
   "mutation($id:ID!){minimizeComment(input:{subjectId:$id,classifier:OUTDATED}){minimizedComment{isMinimized}}}";
 const MARKER = "<!-- testeiya";
@@ -54,9 +59,9 @@ export async function preflight(destinations: Destination[]): Promise<string | n
     const gh = await run("gh", ["--version"]);
     if (gh.code !== 0) return "gh is not installed — see https://cli.github.com";
     if (destination.kind === "gh-issue") continue;
-    const pr = await resolvePullRequest(destination.pr);
-    if (!pr) return "no pull request for this branch or commit — pass gh:pr#<number>";
-    destination.pr = pr;
+    const number = await resolveNumber(destination.number);
+    if (!number) return "no pull request or issue for this run — pass gh:comment#<number>";
+    destination.number = number;
   }
   return null;
 }
@@ -79,9 +84,9 @@ export async function deliver(
  * no judgement: the answer posted in between cannot be in a list taken before
  * it existed, which is the one thing an agent working the thread cannot know.
  */
-export async function threadComments(target: CommentTarget | undefined, thread?: string): Promise<string[]> {
-  if (!target || !thread) return [];
-  const view = await run("gh", [target.on, "view", String(target.number), "--json", "comments"]);
+export async function threadComments(number: number | undefined, thread?: string): Promise<string[]> {
+  if (!number || !thread) return [];
+  const view = await run("gh", ["api", "graphql", "-f", `query=${THREAD}`, "-F", "owner={owner}", "-F", "name={repo}", "-F", `number=${number}`]);
   if (view.code !== 0) return [];
   // The trailing space stops `thread=qa` from matching `thread=qa-nightly`.
   const prefix = `${threadMarker(thread)} `;
@@ -142,21 +147,17 @@ export function defaultFooter(model: string): string {
   return `*🧚🏻‍♀️ Provided by [Testeiya QA Agent](https://testomat.ai/testeiya) & ${modelName(model)}*`;
 }
 
-/** The pull request `preflight` resolved, when the report is posted to one. */
-export function pullRequestNumber(destinations: Destination[]): number | undefined {
+/** The pull request or issue `preflight` resolved, when the report is a comment on one. */
+export function commentNumber(destinations: Destination[]): number | undefined {
   for (const destination of destinations) {
-    if (destination.kind === "gh") return destination.pr;
+    if (destination.kind === "gh") return destination.number;
   }
   return undefined;
 }
 
-/** The pull request or issue the report is posted on, once `preflight` resolved it. */
-export function commentTarget(destinations: Destination[]): CommentTarget | undefined {
-  for (const destination of destinations) {
-    if (destination.kind === "gh" && destination.pr) return { on: "pr", number: destination.pr };
-    if (destination.kind === "gh-issue") return { on: "issue", number: destination.issue };
-  }
-  return undefined;
+/** gh posts the report, as a comment or a new issue: the agent never does. */
+export function postsOnGithub(destinations: Destination[]): boolean {
+  return destinations.some((destination) => destination.kind === "gh" || destination.kind === "gh-issue");
 }
 
 /** The model name you would recognise, without the provider namespace. */
@@ -196,14 +197,81 @@ async function deliverOne(
     return null;
   }
 
-  const target = commentTarget([destination]);
-  if (!target) return null;
-  const result = await run("gh", [target.on, "comment", String(target.number), "--body-file", "-"], {
-    stdin: envelope.report,
-  });
-  if (result.code !== 0) return `gh ${target.on} comment failed: ${result.stderr.trim() || result.code}`;
+  if (destination.kind === "gh-issue") return openIssue(envelope, thread?.thread);
+
+  const failure = await comment(destination.number ?? 0, envelope.report);
+  if (failure) return failure;
   await collapse(thread?.earlier ?? []);
   return null;
+}
+
+/** Comments on a pull request or an issue: GitHub posts both through the issue's comments. */
+async function comment(number: number, body: string): Promise<string | null> {
+  const result = await run("gh", ["api", `repos/{owner}/{repo}/issues/${number}/comments`, "--input", "-"], {
+    stdin: JSON.stringify({ body }),
+  });
+  if (result.code !== 0) return `gh comment failed: ${result.stderr.trim() || result.code}`;
+  return null;
+}
+
+/**
+ * A negative verdict opens an issue; a run that passed opens none. The thread's
+ * issue still open gets the report as a comment instead, so a scheduled run
+ * does not open the same issue every night.
+ */
+async function openIssue(envelope: RunEnvelope, thread?: string): Promise<string | null> {
+  if (envelope.status !== "fail" || !envelope.report) {
+    process.stderr.write("  no issue opened: the run passed\n");
+    return null;
+  }
+  const open = await threadIssue(thread);
+  if (open) {
+    process.stderr.write(`  issue #${open} is still open: the report is a comment there\n`);
+    return comment(open, envelope.report);
+  }
+  const body = JSON.stringify({ title: issueTitle(envelope), body: envelope.report });
+  const result = await run("gh", ["api", "repos/{owner}/{repo}/issues", "--input", "-"], { stdin: body });
+  if (result.code !== 0) return `gh issue create failed: ${result.stderr.trim() || result.code}`;
+  const url = parseUrl(result.stdout);
+  if (url) process.stderr.write(`  issue opened: ${url}\n`);
+  return null;
+}
+
+/** The open issue whose body starts with this thread's marker. */
+async function threadIssue(thread?: string): Promise<number | null> {
+  if (!thread) return null;
+  // The trailing space stops `thread=qa` from matching `thread=qa-nightly`.
+  const prefix = `${threadMarker(thread)} `;
+  const list = await run("gh", ["issue", "list", "--state", "open", "--limit", OPEN_ISSUES, "--json", "number,body"]);
+  if (list.code !== 0) return null;
+  let issues: Array<{ number?: number; body?: string }>;
+  try {
+    issues = JSON.parse(list.stdout);
+  } catch {
+    return null;
+  }
+  return issues.find((issue) => issue.body?.startsWith(prefix))?.number ?? null;
+}
+
+/** The verdict's reason names what broke; a report's first heading stands in without one. */
+export function issueTitle(envelope: RunEnvelope): string {
+  const reason = envelope.reason?.trim();
+  if (reason) return reason;
+  for (const line of (envelope.report ?? "").split("\n")) {
+    if (!line.startsWith("#") || line.includes("<img")) continue;
+    let heading = line;
+    while (heading.startsWith("#")) heading = heading.slice(1);
+    return heading.trim();
+  }
+  return "Testeiya found issues";
+}
+
+function parseUrl(stdout: string): string | null {
+  try {
+    return (JSON.parse(stdout) as { html_url?: string }).html_url ?? null;
+  } catch {
+    return null;
+  }
 }
 
 // The answer is already posted, so a comment that will not collapse is a
@@ -218,7 +286,8 @@ async function collapse(ids: string[]): Promise<void> {
 
 function parseComments(stdout: string): ThreadComment[] {
   try {
-    return (JSON.parse(stdout) as { comments?: ThreadComment[] }).comments ?? [];
+    const data = JSON.parse(stdout) as { data?: { repository?: { issueOrPullRequest?: { comments?: { nodes?: ThreadComment[] } } } } };
+    return data.data?.repository?.issueOrPullRequest?.comments?.nodes ?? [];
   } catch {
     return [];
   }
@@ -232,16 +301,14 @@ function parseOne(value: string): Destination | string {
 }
 
 function parseGithub(target: string): Destination | string {
-  if (target === "pr" || target === "pr-comment") return { kind: "gh" };
-  if (target.startsWith("pr#")) {
-    const number = Number(target.slice(3));
-    if (Number.isInteger(number) && number > 0) return { kind: "gh", pr: number };
+  if (target === "comment" || target === "pr" || target === "pr-comment") return { kind: "gh" };
+  if (target === "issue") return { kind: "gh-issue" };
+  for (const prefix of ["comment#", "pr#"]) {
+    if (!target.startsWith(prefix)) continue;
+    const number = positive(target.slice(prefix.length));
+    if (number) return { kind: "gh", number };
   }
-  if (target.startsWith("issue#")) {
-    const number = Number(target.slice(6));
-    if (Number.isInteger(number) && number > 0) return { kind: "gh-issue", issue: number };
-  }
-  return `unknown output "gh:${target}" — use gh:pr-comment, gh:pr#123 or gh:issue#123`;
+  return `unknown output "gh:${target}" — use gh:comment, gh:comment#123 or gh:issue`;
 }
 
 function filePath(destination: Destination): string | undefined {
@@ -250,7 +317,8 @@ function filePath(destination: Destination): string | undefined {
   return undefined;
 }
 
-async function resolvePullRequest(explicit?: number): Promise<number | null> {
+/** The pull request or issue to comment on: the Actions event names either, a ref or the branch a pull request. */
+async function resolveNumber(explicit?: number): Promise<number | null> {
   if (explicit) return explicit;
 
   const fromEvent = await pullRequestFromEvent();
@@ -348,23 +416,18 @@ interface ThreadComment {
   isMinimized?: boolean;
 }
 
-/** This thread's comments as they were before the run. */
+/** This thread's comments as they were before the run, and its name, which finds the issue it opened. */
 export interface ThreadState {
   earlier: string[];
+  thread?: string;
 }
 
 export type Destination =
   | { kind: "stdout" }
   | { kind: "markdown"; path: string }
   | { kind: "json"; path?: string }
-  | { kind: "gh"; pr?: number }
-  | { kind: "gh-issue"; issue: number };
-
-/** Where `gh` posts and reads a thread: `gh pr …` or `gh issue …`. */
-export interface CommentTarget {
-  on: "pr" | "issue";
-  number: number;
-}
+  | { kind: "gh"; number?: number }
+  | { kind: "gh-issue" };
 
 export interface RunEnvelope {
   status: "pass" | "fail";

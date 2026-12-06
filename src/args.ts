@@ -41,7 +41,7 @@ Usage:
   testeiya install-app        install the desktop app for this OS, if it is not there yet
 
 Options:
-  -o, --output <dest>        report destination, repeatable: file.md, file.json, gh:pr-comment
+  -o, --output <dest>        report destination, repeatable: file.md, file.json, gh:comment, gh:issue
                              extract: "<name>: <description>" of a value to find, repeatable
       --model <id>           provider/model to run
       --project <id>         Testomat.io project id
@@ -142,9 +142,10 @@ Where the report goes
 
   report.md       the agent writes the report there
   run.json        the run envelope: verdict, reason, report, tokens, session id
-  gh:pr-comment   posted on this branch's pull request, through the GitHub CLI
-  gh:pr#123       posted on that pull request
-  gh:issue#42     posted on that issue
+  gh:comment      a comment on this run's pull request or issue, through the GitHub CLI
+  gh:comment#123  a comment on that pull request or issue
+  gh:issue        a new issue when the verdict is negative; the thread's open issue gets a comment instead
+  gh:pr-comment and gh:pr#123 are the same as gh:comment and gh:comment#123.
 
   --footer adds a line under the report and --header adds one above. Both go
   wherever the report goes: stdout, the file, the posted comment. Use --footer
@@ -357,6 +358,8 @@ export function parseCliArgs(argv: string[]): CliArgs {
   if (typeof values.name === "string") args.name = values.name;
   if (values["no-session"]) args.noSession = true;
   if (values["exit-zero"]) args.exitZero = true;
+  if (values.verdict === "pass" || values.verdict === "fail") args.verdict = values.verdict;
+  if (typeof values.reason === "string") args.reason = values.reason;
   if (typeof values.header === "string") args.header = values.header;
   if (typeof values.footer === "string") args.footer = values.footer;
   if (values["no-default-footer"]) args.noDefaultFooter = true;
@@ -388,6 +391,8 @@ const RUN_OPTIONS: ParseArgsConfig["options"] = {
   name: { type: "string" },
   "no-session": { type: "boolean" },
   "exit-zero": { type: "boolean" },
+  verdict: { type: "string" },
+  reason: { type: "string" },
   header: { type: "string" },
   footer: { type: "string" },
   "no-default-footer": { type: "boolean" },
@@ -513,6 +518,9 @@ export interface CliArgs {
   name?: string;
   noSession?: boolean;
   exitZero?: boolean;
+  /** Set by a pipeline on its summary: the stages already decided the verdict. */
+  verdict?: "pass" | "fail";
+  reason?: string;
   header?: string;
   footer?: string;
   noDefaultFooter?: boolean;

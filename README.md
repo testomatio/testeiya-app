@@ -563,13 +563,17 @@ testeiya task "<task>" --output report.md --output run.json --output gh:pr-comme
 |---|---|
 | `report.md` | the agent writes the report there |
 | `run.json` | the run envelope: verdict, reason, report, tokens, session id |
-| `gh:pr-comment` | posted on this branch's pull request |
-| `gh:pr#123` | posted on that pull request |
-| `gh:issue#42` | posted on that issue |
+| `gh:comment` | a comment on this run's pull request or issue |
+| `gh:comment#123` | a comment on that pull request or issue |
+| `gh:issue` | a new issue when the verdict is negative; while the thread's issue is open, a comment on it |
 
-Posting uses the GitHub CLI and resolves the PR number from `GITHUB_EVENT_PATH`,
-`GITHUB_REF`, or `gh pr view`. On a push with no PR of its own, like a merge to
-main, it posts on the PR that brought the commit in. Inside Actions it just works. Every
+`gh:pr-comment` and `gh:pr#123` still work: they are `gh:comment` and `gh:comment#123`.
+
+Posting uses the GitHub CLI. `gh:comment` finds the number in `GITHUB_EVENT_PATH` (a pull
+request or an issue), `GITHUB_REF`, or `gh pr view`. On a push with no PR of its own, like a
+merge to main, it posts on the PR that brought the commit in. Inside Actions it just works.
+`gh:issue` titles the issue with the verdict's reason; a pipeline gives its summary the
+reason of the stage that failed it. A run that passes opens nothing. Every
 destination is checked before the run starts, so a missing `gh` costs no tokens.
 
 `--footer "<text>"` adds a line under the report and `--header "<text>"` adds

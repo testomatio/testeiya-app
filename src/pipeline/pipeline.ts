@@ -39,6 +39,9 @@ import { SummaryStage } from "./summary-stage.js";
 import { TaskStage } from "./task-stage.js";
 import { Variables } from "./variables.js";
 
+/** A required stage that ended so fails the pipeline. */
+const FAILED: Status[] = ["fail", "broken", "timeout"];
+
 // A job-level reply, thread or session file belongs to a single task, never to
 // every stage of a pipeline.
 const JOB_ONLY = ["TESTEIYA_FOLLOW_UP", "TESTEIYA_THREAD", "TESTEIYA_SESSION_FILE"];
@@ -268,8 +271,8 @@ export class Pipeline {
       state.save();
       const status = record.status as Status;
       if (status === "interrupted") break;
-      if ((status === "broken" || status === "timeout") && !stage.spec.optional) stopped = `${stage.spec.title} ended ${status}`;
-      if (status === "fail" && stage.stopsOn("fail")) stopped = `${stage.spec.title} failed`;
+      if ((status === "broken" || status === "timeout") && !stage.spec.optional) stopped = ended(stage.spec.title, status);
+      if (status === "fail" && stage.stopsOn("fail")) stopped = ended(stage.spec.title, status);
     }
 
     if (this.launcher.interrupted) return this.interrupted(state);
@@ -295,6 +298,7 @@ export class Pipeline {
     const record: StageRecord = { id: "summary", status: "not-run" };
     state.record.stages.push(record);
     const summary = run.definition.values(run.vars.toEnv()).summary();
+    this.giveVerdict(run);
     await new SummaryStage(run.spec, summary, run.stages, run.state, run.dir).run(this.context(run, true), record);
     // The verdict came from the stages; the summary only explains it.
     if (record.status === "fail") {
@@ -302,6 +306,18 @@ export class Pipeline {
       delete record.reason;
     }
     if (!this.launcher.interrupted) state.record.status = PipelineState.verdict(state.record.stages);
+  }
+
+  /** The summary posts the stages' verdict, not its own: a failed pipeline opens its issue with the stage that failed it. */
+  private giveVerdict(run: Run): void {
+    const { state, stages } = run;
+    if (state.record.status === "pass") return run.report.decided("pass");
+    const failed = state.record.stages.find((record) => !record.optional && FAILED.includes(record.status));
+    if (!failed) return run.report.decided("fail");
+    const title = stages.find((stage) => stage.id === failed.id)?.spec.title ?? failed.id;
+    let reason = ended(title, failed.status);
+    if (failed.reason) reason = `${reason}: ${failed.reason}`;
+    run.report.decided("fail", reason);
   }
 
   private context(run: Run, reporter: boolean): StageContext {
@@ -637,6 +653,13 @@ export interface PipelineOptions {
   checkDecider?: (model?: string) => Promise<void>;
   /** Asks the decision model of a decide stage. Tests swap in a fake. */
   decide?: DecideRunner;
+}
+
+
+/** How a stage ended, in words: "Requirements failed", "Tests ended timeout". */
+function ended(title: string, status: Status): string {
+  if (status === "fail") return `${title} failed`;
+  return `${title} ended ${status}`;
 }
 
 type DecideRunner = (request: DecisionRequest, model?: string) => Promise<Decision>;
