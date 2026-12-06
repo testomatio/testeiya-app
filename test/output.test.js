@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decorate, defaultFooter, defaultHeader, marker, markdownPath, parseDestinations, threadName } from "../dist/src/output.js";
+import { commentNumber, decorate, issueTitle, postsOnGithub, defaultFooter, defaultHeader, marker, markdownPath, parseDestinations, threadName } from "../dist/src/output.js";
 
 test("no output means markdown on stdout", () => {
   assert.deepEqual(parseDestinations([]), [{ kind: "stdout" }]);
@@ -22,9 +22,26 @@ test("a windows path is not a scheme", () => {
 });
 
 test("github targets", () => {
-  assert.deepEqual(parseDestinations(["gh:pr-comment"]), [{ kind: "gh" }]);
-  assert.deepEqual(parseDestinations(["gh:pr#123"]), [{ kind: "gh", pr: 123 }]);
-  assert.match(parseDestinations(["gh:whatever"]), /gh:pr-comment/);
+  for (const alias of ["gh:comment", "gh:pr-comment", "gh:pr"]) assert.deepEqual(parseDestinations([alias]), [{ kind: "gh" }]);
+  assert.deepEqual(parseDestinations(["gh:comment#42"]), [{ kind: "gh", number: 42 }]);
+  assert.deepEqual(parseDestinations(["gh:pr#123"]), [{ kind: "gh", number: 123 }]);
+  assert.deepEqual(parseDestinations(["gh:issue"]), [{ kind: "gh-issue" }]);
+  assert.match(parseDestinations(["gh:comment#"]), /gh:comment#123/);
+  assert.match(parseDestinations(["gh:whatever"]), /gh:issue/);
+});
+
+test("commentNumber and postsOnGithub", () => {
+  assert.equal(commentNumber(parseDestinations(["gh:comment#7"])), 7);
+  assert.equal(commentNumber(parseDestinations(["gh:issue"])), undefined);
+  assert.equal(postsOnGithub(parseDestinations(["gh:issue", "report.md"])), true);
+  assert.equal(postsOnGithub(parseDestinations(["report.md"])), false);
+});
+
+test("an issue is titled by the verdict's reason, else the report's first heading", () => {
+  const report = `### <img src="logo.png"> Testeiya QA Agent\n\n---\n\n## Checkout breaks on coupons\n\nDetails.`;
+  assert.equal(issueTitle({ reason: "Requirements failed: metrics are undefined", report }), "Requirements failed: metrics are undefined");
+  assert.equal(issueTitle({ reason: null, report }), "Checkout breaks on coupons");
+  assert.equal(issueTitle({ reason: null, report: "No heading." }), "Testeiya found issues");
 });
 
 test("only one markdown destination", () => {

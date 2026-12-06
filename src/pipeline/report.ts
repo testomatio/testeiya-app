@@ -13,6 +13,8 @@ export class Report {
   private readonly passed: string[] = [];
   /** Markdown paths: the stage writes its own report, copied there after. */
   private readonly copies: string[] = [];
+  /** The pipeline's verdict, given to the summary: it explains the verdict, the stages decided it. */
+  private verdict?: { status: "pass" | "fail"; reason?: string };
 
   private constructor(
     outputs: string[],
@@ -35,6 +37,11 @@ export class Report {
     return new Report(outputs, options);
   }
 
+  /** The stages' verdict, which the summary reports as its own. */
+  decided(status: "pass" | "fail", reason?: string): void {
+    this.verdict = { status, reason };
+  }
+
   /** The `task` options that post the report. */
   args(): string[] {
     const { options } = this;
@@ -44,6 +51,8 @@ export class Report {
     if (options.header !== undefined) args.push("--header", options.header);
     if (options.footer !== undefined) args.push("--footer", options.footer);
     if (options.noDefaultFooter) args.push("--no-default-footer");
+    if (this.verdict) args.push("--verdict", this.verdict.status);
+    if (this.verdict?.reason) args.push("--reason", this.verdict.reason);
     return args;
   }
 
@@ -55,6 +64,8 @@ export class Report {
     if (options.header !== undefined) request.header = options.header;
     if (options.footer !== undefined) request.footer = options.footer;
     if (options.noDefaultFooter) request.noDefaultFooter = true;
+    if (this.verdict) request.verdict = this.verdict.status;
+    if (this.verdict?.reason) request.reason = this.verdict.reason;
   }
 
   // The stage already writes its own markdown report, and a task takes only one.

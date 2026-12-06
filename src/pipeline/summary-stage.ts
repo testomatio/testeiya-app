@@ -61,6 +61,7 @@ export class SummaryStage extends TaskStage {
   }
 
   private section(stage: Stage, record: StageRecord | undefined, dir: string): string {
+    if (record?.status === "not-run" && record.reason) return `Did not run: ${record.reason}.`;
     if (!record || record.status === "not-run") return "Did not run.";
     if (record.status === "skipped") return `Skipped: ${record.reason}`;
     const lines: string[] = [];

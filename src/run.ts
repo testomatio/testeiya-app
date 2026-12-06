@@ -20,7 +20,8 @@ import {
   parseDestinations,
   preflight,
   modelName,
-  pullRequestNumber,
+  commentNumber,
+  postsOnGithub,
   threadComments,
   threadName,
   type Destination,
@@ -67,6 +68,8 @@ export async function prepareTask(request: TaskRequest, cwd: string): Promise<Pr
     thread: request.thread ?? process.env.TESTEIYA_THREAD,
     model: request.model,
     exitZero: request.exitZero,
+    verdict: request.verdict,
+    reason: request.reason,
     header: request.header,
     footer: request.footer,
     // Values go into a shell variable or a file: no thread, no signature around them.
@@ -85,11 +88,12 @@ async function execute(options: PrintOptions, control: TaskControl): Promise<Tas
   // A run that can use none of it never pays for the git calls: the checkout is
   // read for a session with a next round to catch up, for a pull request to
   // comment on, and in a CI job whose thread rules apply.
-  const pr = pullRequestNumber(options.destinations);
+  const pr = commentNumber(options.destinations);
+  const posts = postsOnGithub(options.destinations);
   // A pipeline stage that is not the one reporting keeps out of the thread, but
   // still saves its checkpoint so the next round tells it what changed.
   const host = options.noThread ? null : threadHost(process.env);
-  const inThread = Boolean(pr) || Boolean(host);
+  const inThread = posts || Boolean(host);
   const wantsRepo = inThread || options.sessionManager.isPersisted();
   const repo = wantsRepo ? await new Git(cwd).repo() : { commit: null, branch: null, remote: null };
 
@@ -137,7 +141,7 @@ async function execute(options: PrintOptions, control: TaskControl): Promise<Tas
           reportFile: outputPath,
           header: headerFor(options, inThread),
           footer: footerFor(options, model),
-          delivered: Boolean(pr),
+          delivered: posts,
           threadMode,
         }),
       ];
@@ -186,8 +190,8 @@ async function execute(options: PrintOptions, control: TaskControl): Promise<Tas
   // An extraction with no values found nothing, whatever the verdict says.
   if (options.extract && !result.values && !run.error) code = 1;
   const envelope: RunEnvelope = {
-    status: result.status ?? (code === 0 ? "pass" : "fail"),
-    reason: result.reason ?? run.error,
+    status: options.verdict ?? result.status ?? (code === 0 ? "pass" : "fail"),
+    reason: options.reason ?? result.reason ?? run.error,
     report,
     reportPath: outputPath ?? null,
     model,
@@ -206,7 +210,7 @@ async function execute(options: PrintOptions, control: TaskControl): Promise<Tas
     note("");
   }
 
-  const failure = await deliver(options.destinations, envelope, { earlier });
+  const failure = await deliver(options.destinations, envelope, { earlier, thread: stamp.thread });
   if (failure) {
     note(`  ${c.red(`✗ ${failure}`)}`);
     code = 1;
@@ -337,7 +341,8 @@ function describe(destinations: Destination[]): string[] {
   for (const destination of destinations) {
     if (destination.kind === "markdown") lines.push(destination.path);
     if (destination.kind === "json") lines.push(destination.path ?? "stdout (json)");
-    if (destination.kind === "gh") lines.push(`pull request #${destination.pr}`);
+    if (destination.kind === "gh") lines.push(`comment on #${destination.number}`);
+    if (destination.kind === "gh-issue") lines.push("a new issue, on a negative verdict");
   }
   return lines;
 }
@@ -468,7 +473,7 @@ async function readIfFresh(path: string, before: string | null): Promise<string 
  * gets a scratch one anyway, and the report file the prompt demands with it.
  */
 function impliedReport(destinations: Destination[]): string | undefined {
-  if (!destinations.some((destination) => destination.kind === "gh")) return undefined;
+  if (!postsOnGithub(destinations)) return undefined;
   return join(tmpdir(), `testeiya-report-${process.pid}.md`);
 }
 
@@ -565,6 +570,9 @@ export interface TaskRequest extends SessionArgs {
   noDefaultFooter?: boolean;
   noThread?: boolean;
   exitZero?: boolean;
+  /** The verdict and its reason a pipeline already gave, for the summary that reports it. */
+  verdict?: "pass" | "fail";
+  reason?: string;
 }
 
 export interface TaskControl {
@@ -592,6 +600,8 @@ export interface PrintOptions {
   brief?: boolean;
   extract?: ExtractField[];
   exitZero?: boolean;
+  verdict?: "pass" | "fail";
+  reason?: string;
   header?: string;
   footer?: string;
   noDefaultFooter?: boolean;
