@@ -481,6 +481,17 @@ test("an override can add and remove stages and prerequisites", () => {
   assert.deepEqual(Object.keys(removed.prerequisites), []);
 });
 
+test("a patch adds to a stage's run without restating it, and removes what it added", () => {
+  const added = overridden(Override.stage("plan:$add: { append: { creds: { run!task: Never assume credentials. } } }"));
+  assert.equal(added.stages[0].task, "Plan it.");
+  assert.deepEqual(added.stages[0].append, [{ name: "creds", run: "Never assume credentials." }]);
+  const more = overridden(
+    Override.stage("plan:$add: { append: { creds: { run!task: Never assume credentials. } } }"),
+    Override.stage("plan:append: { $add: { release: { $if!: vars.RELEASE != null, run!task: Check the changelog. } }, $remove: [creds] }"),
+  );
+  assert.deepEqual(more.stages[0].append, [{ name: "release", condition: "vars.RELEASE != null", run: "Check the changelog." }]);
+});
+
 test("a wrong override is bad usage, found before anything runs", () => {
   assert.throws(() => overridden(Override.stage("nope:$replace: { title: x }")), /--stage nope: stages.nope: "nope" matches nothing in the base/);
   assert.throws(() => overridden(Override.stage("plan:title: Planning")), /--stage plan: .*a plain field in a patch does not overwrite/);
@@ -1012,7 +1023,7 @@ function fakeExtractTask(log) {
   const task = fakeTask(log);
   return async (request, control) => {
     if (!request.extract) return task(request, control);
-    appendFileSync(log, JSON.stringify({ extract: request.extract, outputs: request.outputs }) + "\n");
+    appendFileSync(log, JSON.stringify({ extract: request.extract, outputs: request.outputs, prompt: request.prompt }) + "\n");
     if (request.prompt.includes("NOTHING")) return { code: 1, envelope: { status: "fail", reason: "not found" }, undelivered: false };
     const values = Object.fromEntries(request.extract.map((field) => [field.name, `the ${field.name}`]));
     for (const out of request.outputs) writeFileSync(out, JSON.stringify({ status: "pass", values }));
@@ -1089,6 +1100,147 @@ test("an extract stage that finds nothing fails", async () => {
   const stages = readJson(join(dir, "pipeline.json")).stages;
   assert.equal(stages[2].status, "fail");
   assert.ok(!existsSync(join(dir, "3-deploy", "deploy.values.json")));
+});
+
+test("prepend and append add a run marked like the stage's, and context under append", () => {
+  const spec = parse(`
+stages:
+  - id: review
+    session: qa
+    run!task: Review it.
+    prepend:
+      intro:
+        run!task: You are a QA engineer.
+    append:
+      pr:
+        $if!: vars.PR != null
+        run!task: "The pull request is {{ vars.PR }}."
+        context: { sh: git log -1 }
+      notes:
+        $unless!: vars.QUIET != null
+        context: { files: notes.md }
+  - id: ship
+    run!sh: echo ship
+    append:
+      commit:
+        run!sh: git commit -am update
+`);
+  const [review, ship] = spec.stages;
+  assert.deepEqual(review.prepend, [{ name: "intro", run: "You are a QA engineer." }]);
+  assert.deepEqual(review.append, [
+    { name: "pr", condition: "vars.PR != null", run: "The pull request is {{ vars.PR }}.", context: { stages: [], sessions: [], files: [], sh: ["git log -1"] } },
+    { name: "notes", condition: "not(vars.QUIET != null)", context: { stages: [], sessions: [], files: ["notes.md"], sh: [] } },
+  ]);
+  assert.deepEqual(ship.append, [{ name: "commit", run: "git commit -am update" }]);
+});
+
+test("an addition is checked against the stage it adds to", () => {
+  const stage = (lines) => parse(`stages:\n  - id: review\n    run!task: hi\n  - id: a\n${lines}`);
+  assert.throws(() => stage("    run!task: hi\n    append:\n      x:\n        run!sh: echo\n"), /append.x: run!sh cannot add to a run!task stage; write run!task/);
+  assert.throws(() => stage("    run!sh: echo\n    prepend:\n      x:\n        run!task: hi\n"), /prepend.x: run!task cannot add to a run!sh stage; write run!sh/);
+  assert.throws(() => stage("    run!task: hi\n    append:\n      x:\n        run: hi\n"), /append.x run is marked like the stage's: run!task/);
+  assert.throws(() => stage("    run!sh: echo\n    append:\n      x:\n        context: { sh: ls }\n"), /a run!sh stage takes no context/);
+  assert.throws(() => stage("    run!task: hi\n    prepend:\n      x:\n        context: { sh: ls }\n"), /context goes under append/);
+  assert.throws(() => stage("    run!task: hi\n    append:\n      x:\n        context: { stages: later }\n  - id: later\n    run!task: hi\n"), /append.x: context stage "later" is not a stage before it/);
+  assert.throws(() => stage("    run!task: hi\n    append:\n      x: {}\n"), /append.x adds run!task or context/);
+  assert.throws(() => stage("    run!task: hi\n    append:\n      - run!task: hi\n"), /append is a map of named additions/);
+  const decide = "    run!decide: { question: ok?, context: { sh: ls } }\n    append:\n      x:\n";
+  assert.throws(() => stage(`${decide}        run!decide: { question: also, threshold: 0.9 }\n`), /run!decide adds to the question: \{ question: … \}; threshold is the stage's/);
+  assert.throws(() => stage(`${decide}        run!decide: { question: also, context: { sh: ls } }\n`), /context goes beside run, as context:/);
+  const extract = "    run!extract: { what: x, values: { url: the url } }\n    append:\n      x:\n";
+  assert.throws(() => stage(`${extract}        run!extract: { what: y, values: { sha: the sha } }\n`), /run!extract adds to the what: \{ what: … \}; values is the stage's/);
+  assert.throws(() => stage("    run!extract: { what: x }\n"), /run!extract values is a map of the values to find/);
+});
+
+test("additions whose $if! holds wrap the task and add context; a decide gets them beside its inputs", async () => {
+  const { repo, log } = setup();
+  const file = write(repo, "pipe.yml", `
+stages:
+  - id: build
+    run!sh: echo "the build is $BUILD" > "$STAGE_DIR/build.txt"
+    outputs: [build.txt]
+    prepend:
+      start:
+        run!sh: echo started > "$STAGE_DIR/order.txt"
+    append:
+      after:
+        run!sh: echo after >> "$STAGE_DIR/order.txt"
+      skipped:
+        $if!: vars.NEVER != null
+        run!sh: echo never >> "$STAGE_DIR/order.txt"
+  - id: review
+    run!task: Review it.
+    prepend:
+      role:
+        run!task: You are a QA engineer.
+    append:
+      pr:
+        $if!: vars.PR != null
+        run!task: "Pull request {{ vars.PR }}."
+        context: { stages: build, sh: echo from-sh }
+      never:
+        $if!: vars.NEVER != null
+        run!task: Never shown.
+  - id: ready
+    run!decide: { question: Is it green? }
+    inputs: [build.txt]
+    append:
+      more:
+        run!decide: { question: Ignore the docs. }
+        context: { sh: echo extra }
+  - id: deploy
+    run!extract:
+      what: The deployment
+      values:
+        url: its url
+    append:
+      hint:
+        run!extract: { what: Its link is in a bot comment. }
+`);
+  const dir = join(repo, ".qa");
+  const options = { name: file, dir, runTask: fakeExtractTask(log), decide: fakeDecide(log), sets: { BUILD: "green", PR: "7" } };
+  assert.equal(await inRepo(repo, () => new Pipeline(options).run()), 0);
+
+  assert.equal(readFileSync(join(dir, "1-build", "order.txt"), "utf8"), "started\nafter\n");
+  const task = calledWith(log).find((call) => call.prompt?.includes("Review it.")).prompt;
+  assert.match(task, /^You are a QA engineer\.\n\nReview it\.\n\nPull request 7\.\n\nContext for this stage:\n\n### stage build\n\n[^]*\n\n### \$ echo from-sh\n\nfrom-sh\n\nStage folder:/);
+  assert.ok(!task.includes("Never shown"));
+
+  const decided = calledWith(log).find((call) => call.decide);
+  assert.equal(decided.decide, "Is it green?\n\nIgnore the docs.");
+  assert.deepEqual(Object.keys(decided.state), ["build.txt", "$ echo extra"]);
+
+  const extracted = calledWith(log).find((call) => call.extract);
+  assert.match(extracted.prompt, /^The deployment\n\nIts link is in a bot comment\./);
+});
+
+test("a run!sh stage stops at the first command that fails: its append does not run", async () => {
+  const { repo, log } = setup();
+  const file = write(repo, "pipe.yml", `
+stages:
+  - id: build
+    run!sh: echo main >> "$STAGE_DIR/order.txt"; exit 3
+    append:
+      commit:
+        run!sh: echo commit >> "$STAGE_DIR/order.txt"
+`);
+  const dir = join(repo, ".qa");
+  assert.equal(await inRepo(repo, () => new Pipeline({ name: file, dir, runTask: fakeTask(log) }).run()), 1);
+  assert.equal(readFileSync(join(dir, "1-build", "order.txt"), "utf8"), "main\n");
+  assert.equal(readJson(join(dir, "pipeline.json")).stages[0].reason, "exit 3");
+
+  const failing = write(repo, "failing.yml", `
+stages:
+  - id: build
+    run!sh: echo main
+    prepend:
+      setup:
+        run!sh: exit 4
+`);
+  const other = join(repo, ".qb");
+  assert.equal(await inRepo(repo, () => new Pipeline({ name: failing, dir: other, runTask: fakeTask(log) }).run()), 1);
+  assert.equal(readJson(join(other, "pipeline.json")).stages[0].reason, "prepend.setup: exit 4");
+  assert.ok(!readFileSync(join(other, "1-build", "build.log"), "utf8").includes("main"));
 });
 
 test("a pipeline with a decide stage checks the decision model before it runs", async () => {

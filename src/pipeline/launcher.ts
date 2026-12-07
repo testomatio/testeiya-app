@@ -44,7 +44,7 @@ export class Launcher {
       this.current = child;
 
       let file: WriteStream | null = null;
-      if (launch.log) file = createWriteStream(launch.log);
+      if (launch.log) file = createWriteStream(launch.log, { flags: launch.append ? "a" : "w" });
       const forward = (chunk: Buffer) => {
         process.stderr.write(chunk);
         file?.write(chunk);
@@ -92,6 +92,8 @@ export interface Launch {
   vars: Variables;
   /** Where to copy the output, besides the console. */
   log: string | null;
+  /** Add to the log instead of starting it over. */
+  append?: boolean;
   timeout?: number;
 }
 

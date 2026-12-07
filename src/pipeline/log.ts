@@ -112,6 +112,12 @@ export class PipelineLog {
     this.note(`  ${marks[mark]} ${id.padEnd(14)} ${c.dim(text)}`);
   }
 
+  /** A dry run's line for a stage's `prepend` or `append` addition: added, or the condition that does not hold. */
+  addition(name: string, added: boolean, condition?: string): void {
+    if (added) this.note(`      ${c.green("+")} ${name}`);
+    else this.note(`      ${c.dim(`· ${name}  not added: ${condition ?? ""}`)}`);
+  }
+
   note(message: string): void {
     process.stderr.write(`${message}\n`);
   }

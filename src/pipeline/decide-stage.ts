@@ -32,6 +32,7 @@ export class DecideStage extends Stage {
     rmSync(join(context.dir, file), { force: true });
 
     const asked = context.decision(this, vars);
+    const added = context.added(this, vars).context;
     const question = asked.question.trim();
     log.command(`decide: ${question.split("\n")[0]}`);
     const controller = new AbortController();
@@ -41,7 +42,7 @@ export class DecideStage extends Stage {
     const done = (): Launched => ({ code: 1, timedOut: controller.signal.reason === "timeout", interrupted: context.launcher.interrupted });
     try {
       const decision = await context.decide(
-        { question, state: await this.state(context, dir, item, asked.context, vars), threshold: this.spec.decide?.threshold, signal: controller.signal },
+        { question, state: await this.state(context, dir, item, asked.context, added, vars), threshold: this.spec.decide?.threshold, signal: controller.signal },
         vars.get("TESTEIYA_DECISION_MODEL")
       );
       writeFileSync(join(context.dir, file), `${JSON.stringify(decision, null, 2)}\n`);
@@ -61,8 +62,8 @@ export class DecideStage extends Stage {
     }
   }
 
-  /** Its context, else the inputs it was given, by name; and the loop's item. */
-  private async state(context: StageContext, dir: string, item: Item, wanted: DecideContext, vars: Variables): Promise<Record<string, string>> {
+  /** Its context, else the inputs it was given, by name; then the context its additions add; and the loop's item. */
+  private async state(context: StageContext, dir: string, item: Item, wanted: DecideContext, added: DecideContext, vars: Variables): Promise<Record<string, string>> {
     let state: Record<string, string>;
     if (!DecideContexts.isEmpty(wanted)) {
       state = await new ContextReader(context.sources(this, vars)).read(wanted);
@@ -70,6 +71,7 @@ export class DecideStage extends Stage {
       const files = this.inputs().filter((input) => existsSync(join(dir, input)));
       state = Decider.state(files.map((input) => join(dir, input)), undefined, dir);
     }
+    if (!DecideContexts.isEmpty(added)) Object.assign(state, await new ContextReader(context.sources(this, vars)).read(added));
     if (item.item !== undefined && !(item.item in state)) {
       const path = join(dir, item.item);
       if (existsSync(path)) Object.assign(state, Decider.state([path], undefined, dir));

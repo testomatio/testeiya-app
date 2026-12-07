@@ -40,6 +40,13 @@ export class ContextReader {
     return state;
   }
 
+  /** Blocks for a prompt: each under its name. */
+  static render(state: Record<string, string>): string {
+    return Object.entries(state)
+      .map(([name, text]) => `### ${name}\n\n${text.trim()}`)
+      .join("\n\n");
+  }
+
   private stage(id: string): string {
     const result = this.sources.stage?.(id) ?? {};
     if (result.file && existsSync(result.file)) return readFileSync(result.file, "utf8");

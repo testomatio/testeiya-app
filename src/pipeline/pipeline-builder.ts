@@ -6,7 +6,7 @@ import { Duration } from "./duration.js";
 import { ChangesMarker, DecideMarker, ExtractMarker, FileMarker, Marked, ShellMarker, TaskMarker } from "./markers.js";
 import { PipelineDefinition, type InputRead } from "./pipeline-definition.js";
 import type { Path } from "./pipeline-source.js";
-import type { ChangesSpec, DecideContext, DecideSpec, ExtractSpec, GateSpec, PipelineSpec, StageSpec, StopOn } from "./spec.js";
+import type { ChangesSpec, DecideContext, DecideSpec, ExtractSpec, GateSpec, PipelineSpec, StageAddition, StageSpec, StopOn } from "./spec.js";
 import { Variables } from "./variables.js";
 
 /** `pipeline.json` and the summary's own files live beside the stages' files. */
@@ -172,7 +172,65 @@ export class PipelineBuilder {
       if (!Duration.ms(value.timeout)) this.fail(`${where} timeout must look like 90s, 30m or 1h`, [...at, "timeout"]);
       stage.timeout = value.timeout as string | number;
     }
+    for (const side of ["prepend", "append"] as const) {
+      const additions = this.additions(value[side], side, run, where, at);
+      if (additions) stage[side] = additions;
+    }
     return stage;
+  }
+
+  /**
+   * `prepend:` or `append:`, a map of named additions. Each one's `run` is marked like the stage's:
+   * a `run!task` adds to a task, a `run!sh` runs a command. Its `context` goes under `append` only:
+   * it is read when the stage starts, as blocks after the stage's own text.
+   */
+  private additions(value: unknown, side: "prepend" | "append", run: Marked, where: string, at: Path): StageAddition[] | undefined {
+    if (value === undefined || value === null) return undefined;
+    const kind = run.marker;
+    if (!PipelineBuilder.isRecord(value)) return this.fail(`${where} ${side} is a map of named additions: ${side}: { name: { run!${kind}: … } }`, [...at, side]);
+    const use: InputRead["use"] = kind === "sh" ? "run" : "task";
+    return Object.entries(value).map(([name, entry]) => {
+      const here: Path = [...at, side, name];
+      const what = `${where} ${side}.${name}`;
+      if (!PipelineBuilder.isRecord(entry)) return this.fail(`${what} is a map: run!${kind}, ${side === "append" ? "context, " : ""}$if!`, here);
+      const addition: StageAddition = { name };
+      for (const [key, negate] of [["$if", false], ["$unless", true]] as const) {
+        const condition = entry[key];
+        if (!(condition instanceof Expression)) continue;
+        for (const read of condition.reads) this.read(read, use, () => {}, () => {});
+        addition.condition = negate ? `not(${condition.source})` : condition.source;
+      }
+      if (entry.run !== undefined) addition.run = this.addedRun(entry.run, run, what, [...here, "run"], use);
+      if (entry.context !== undefined) {
+        if (side === "prepend") this.fail(`${what}: context goes under append, after the stage's own text`, [...here, "context"]);
+        if (run instanceof ShellMarker) this.fail(`${what}: a run!sh stage takes no context, it is no prompt`, [...here, "context"]);
+        addition.context = this.context(entry.context, what, [...here, "context"]);
+      }
+      if (addition.run === undefined && addition.context === undefined) this.fail(`${what} adds run!${kind}${side === "append" && kind !== "sh" ? " or context" : ""}`, here);
+      return addition;
+    });
+  }
+
+  /** The `run` of an addition: the stage's marker, with the text or the command to add. */
+  private addedRun(value: unknown, run: Marked, what: string, at: Path, use: InputRead["use"]): string {
+    const kind = run.marker;
+    if (!(value instanceof Marked)) return this.fail(`${what} run is marked like the stage's: run!${kind}`, at);
+    if (value.marker !== kind) return this.fail(`${what}: run!${value.marker} cannot add to a run!${kind} stage; write run!${kind}`, at);
+    if (value instanceof ShellMarker) {
+      const command = this.plain(value.command, `${what} run!sh`, at) ?? "";
+      this.shell(command, "run");
+      return command;
+    }
+    if (value instanceof TaskMarker) return this.written(value.text, `${what} run!task`, at, use) ?? "";
+    const only = value instanceof DecideMarker ? "question" : "what";
+    const map = (value as DecideMarker | ExtractMarker).value;
+    for (const key of Object.keys(PipelineBuilder.isRecord(map) ? map : {})) {
+      if (key === only) continue;
+      const belongs = key === "context" ? "context goes beside run, as context:" : `${key} is the stage's`;
+      this.fail(`${what} run!${kind} adds to the ${only}: { ${only}: … }; ${belongs}`, [...at, key]);
+    }
+    const text = value instanceof DecideMarker ? value.question : (value as ExtractMarker).what;
+    return this.written(text, `${what} run!${kind} ${only}`, [...at, only], use) ?? "";
   }
 
   /** `run!decide:` or `$value!decide:`, its shape already checked by the DSL. */
@@ -193,13 +251,23 @@ export class PipelineBuilder {
     return context;
   }
 
-  /** A decide stage's context names earlier stages and their sessions. Without context it judges its inputs. */
+  /**
+   * A context names earlier stages and their sessions: a decide stage's, and that of each `append` addition.
+   * Without context a decide judges its inputs.
+   */
   private contextOf(stage: StageSpec, earlier: StageSpec[]): void {
+    for (const addition of stage.append ?? []) {
+      if (addition.context) this.earlier(addition.context, earlier, `stage "${stage.id}" append.${addition.name}`, ["stages", stage.id, "append", addition.name, "context"]);
+    }
     const decide = stage.decide;
     if (!decide) return;
     const at: Path = ["stages", stage.id, "run"];
     const where = `stage "${stage.id}" run!decide`;
-    const { context } = decide;
+    this.earlier(decide.context, earlier, where, at);
+    if (DecideContexts.isEmpty(decide.context) && stage.inputs.length === 0) this.fail(`${where} needs context: stages, sessions, files or sh, or inputs for the model to judge`, at);
+  }
+
+  private earlier(context: DecideContext, earlier: StageSpec[], where: string, at: Path): void {
     for (const id of context.stages) {
       if (id.includes("{{")) continue;
       if (!earlier.some((other) => other.id === id)) this.fail(`${where}: context stage "${id}" is not a stage before it`, at);
@@ -208,7 +276,6 @@ export class PipelineBuilder {
       if (session.includes("{{")) continue;
       if (!earlier.some((other) => other.session === session)) this.fail(`${where}: context session "${session}" is not the session of a stage before it`, at);
     }
-    if (DecideContexts.isEmpty(context) && stage.inputs.length === 0) this.fail(`${where} needs context: stages, sessions, files or sh, or inputs for the model to judge`, at);
   }
 
   /** `run!extract:` or `$value!extract:`: what to find, and the values. */

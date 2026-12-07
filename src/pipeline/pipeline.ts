@@ -336,6 +336,7 @@ export class Pipeline {
       missing: (input) => this.whyMissing(input, run),
       task: (stage, vars) => run.definition.values(vars.toEnv()).task(stage.id),
       decision: (stage, vars) => run.definition.values(vars.toEnv()).decide(stage.id),
+      added: (stage, vars) => run.definition.values(vars.toEnv()).added(stage.id),
       sources: (stage, vars) => ({
         cwd: this.cwd,
         dir: join(run.dir, stage.folder),
@@ -616,6 +617,10 @@ export class Pipeline {
         continue;
       }
       log.plan(stage.id, "runs", "runs");
+      const applied = values.applied(stage.id);
+      for (const side of ["prepend", "append"] as const) {
+        for (const addition of stage.spec[side] ?? []) log.addition(`${side}.${addition.name}`, applied.includes(addition.name), addition.condition);
+      }
     }
     if (stages.length > 1) log.plan("summary", "runs", "runs, and reports");
     return 0;
