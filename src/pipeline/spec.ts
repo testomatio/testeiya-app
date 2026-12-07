@@ -120,6 +120,25 @@ export interface StageSpec {
   timeout?: string | number;
   each_line?: string;
   each_file?: string;
+  /** `prepend:` additions, before the stage's own text or command. */
+  prepend?: StageAddition[];
+  /** `append:` additions, after it. */
+  append?: StageAddition[];
+}
+
+/**
+ * One named entry of a stage's `prepend` or `append`. Its `run` is marked like
+ * the stage's: text added to the task, the question or `what` of an agent or
+ * decide stage, a command run before or after a `run!sh`. Its `context`, under
+ * `append` only, is read when the stage starts.
+ */
+export interface StageAddition {
+  name: string;
+  /** The `$if!` formula, as written; `$unless!` is `not(…)`. None: always added. */
+  condition?: string;
+  /** The text or the command, `{{ }}` as written. */
+  run?: string;
+  context?: DecideContext;
 }
 
 export type StopOn = "fail" | "gate";
@@ -159,6 +178,8 @@ export interface StageView {
   decide?: DecideSpec;
   /** An extract stage: what it finds, and the values. */
   extract?: ExtractSpec;
+  prepend?: StageAddition[];
+  append?: StageAddition[];
 }
 
 export interface PrerequisiteView {

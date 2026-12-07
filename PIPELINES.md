@@ -140,6 +140,7 @@ Any other word means the pipeline is started by hand. The list is exported as
 | `continueOn` | `fail`: the stages after it run when it fails. The run still fails |
 | `optional` | `true`: its fail, break or timeout neither stops the pipeline nor fails the run |
 | `timeout` | `90s`, `30m`, `1h`, or seconds. Per item in a loop. Default: none |
+| `prepend`, `append` | Named additions to `run`, each kept by its `$if!`. See [Adding to a stage](#adding-to-a-stage) |
 
 - A stage has one `run`: `run!task`, `run!sh`, `run!decide` or `run!extract`.
 - A stage has at most one of `each_line` or `each_file`.
@@ -467,6 +468,73 @@ A stage's values are files, not variables: a `when!` and the prerequisites are
 computed before the first stage, so they cannot read what a stage found. Values
 needed by a formula are a prerequisite's: see [Values and answers before the first stage](#values-and-answers-before-the-first-stage).
 
+## Adding to a stage
+
+`prepend` and `append` add to a stage's `run` when a prerequisite passed or a
+variable is set. Each holds named additions. An addition's `$if!` (or
+`$unless!`) decides whether it is added to this run. Without one, it is always added.
+
+```yaml
+- id: write-plan
+  session: qa
+  run!task: Turn the browser scenarios in review.md into an Explorbot test plan.
+  inputs: [review.md]
+  prepend:
+    staging:
+      $if!: prerequisites.staging
+      run!task: The app runs at {{ vars.EXPLORBOT_URL }}.
+  append:
+    pr:
+      $if!: prerequisites.git != null
+      run!task: The change is {{ prerequisites.git.pr_url }}.
+      context:
+        sh: gh pr view {{ prerequisites.git.pr }} --json body -q .body
+
+- id: update-snapshots
+  run!sh: npx playwright test --update-snapshots
+  append:
+    commit:
+      $if!: vars.AUTOUPDATE != null
+      run!sh: git commit -am "Update snapshots"
+```
+
+An addition has two keys:
+
+| Key | Adds |
+|---|---|
+| `run` | Marked like the stage's own `run`. `run!task: text` adds to the task; `run!decide: { question: text }` to the question; `run!extract: { what: text }` to `what`. `run!sh: command` runs a command before the stage's own command (`prepend`) or after it (`append`) |
+| `context` | Under `append` only, on any stage but `run!sh`. Its sources are the same as a decide's `context`: `stages`, `sessions`, `files`, `sh` |
+
+- The added text goes before or after the stage's own text, in the order
+  written, with a blank line between each.
+- A `run!task` or `run!extract` stage gets the context as named blocks after
+  its text. A `run!decide` stage adds it to its own context, or to its
+  `inputs` when it has no context.
+- A `run!sh` stage runs its commands into one `<id>.log`, each only when the
+  one before passed, all within the stage's `timeout`. When an addition fails,
+  the reason names it: `append.commit: exit 1`.
+- A `run` marked differently from the stage's own is an error, as is a
+  `run!decide` that has more than `question` or a `run!extract` that has more than `what`.
+  `threshold` and `values` belong to the stage.
+- `$if!` is computed when the stage starts, like `{{ }}`. It reads variables and
+  prerequisites, not what a stage found. The context is read when the stage starts,
+  so it can name an earlier stage or session.
+- `--dry-run` lists each addition under its stage, as added or with the
+  condition that does not hold.
+
+A patch adds to a stage's text without restating it:
+
+```yaml
+stages:
+  requirements:
+    $add:
+      append:
+        creds:
+          run!task: Never assume user credentials. Ask for them.
+```
+
+When the base already has `append`, reach into it: `append: { $add: { creds: … }, $remove: [pr] }`.
+
 ## Packages
 
 `packages:` names the npm packages the stages call, each with a version, a range
@@ -718,7 +786,7 @@ Every change says what it does:
 |---|---|
 | `$replace: { key: value }` | overwrites keys that exist: `title`, `timeout`, `when!`, `run!sh`, `description` |
 | `$add: { key: value }` | adds keys that do not exist yet: a prerequisite, a `timeout`, an `env` variable |
-| `summary: { $after: text }` | adds text at the end of a text, on a new line; `$before` at the start. `description` and `message` too. A stage's `run` is replaced whole: `$replace: { run!task: … }` |
+| `summary: { $after: text }` | adds text at the end of a text, on a new line; `$before` at the start. `description` and `message` too. A stage's `run` is replaced whole: `$replace: { run!task: … }`; to add to it, give the stage an `append`, see [Adding to a stage](#adding-to-a-stage) |
 | `stages: { $before: { id: {…} } }` | adds stages, each under its id, before the first; `$after` after the last |
 | `stages: { id: { $after: { new: {…} } } }` | adds a stage right after the stage `id`; `$before` right before it |
 | `stages: { $remove: [id] }` | drops stages; `prerequisites: { $remove: [name] }` drops prerequisites; `$remove: [when]` drops a top-level key |
@@ -768,7 +836,7 @@ A file in the format before scripted-yaml fails with the new spelling:
 
 | Before | Now |
 |---|---|
-| `extends: name` + `append_task: …` | `$extends: name` + `$replace: { run!task: … }` |
+| `extends: name` + `append_task: …` | `$extends: name` + `$add: { append: { name: { run!task: … } } }` on the stage |
 | `task: <task>` | `run!task: <task>` |
 | `decide: <question>` + `threshold:` | `run!decide: { question, context, threshold }` |
 | `extract: <what>` + `format: ["url: …"]` | `run!extract: { what, values: { url: … } }` |
@@ -875,7 +943,7 @@ pipelines.parse("$extends: team-review\n", { name: "my-agent" });
 | `errors()` | A list of `PipelineError`. Empty when the pipeline is valid |
 | `isValid()` | `true` when there are no errors |
 | `inputs()` | Every variable a user can set |
-| `stages()` | The stages in order: `id`, `title`, `emoji`, `kind` (`task`, `run`, `decide`, `extract`), `text` (the task, command, question or `what`), `when`, `inputs`, `outputs`, `loop`; a decide stage's `decide` (`question`, `context`, `threshold`) and an extract stage's `extract` (`what`, `values`) |
+| `stages()` | The stages in order: `id`, `title`, `emoji`, `kind` (`task`, `run`, `decide`, `extract`), `text` (the task, command, question or `what`), `when`, `inputs`, `outputs`, `loop`; a decide stage's `decide` (`question`, `context`, `threshold`), an extract stage's `extract` (`what`, `values`), and `prepend`, `append` (`name`, `condition`, `run`, `context`) |
 | `prerequisites()` | The named checks: `message`, `scope`, `stages`, `env`, `checks` (`file`, `run`, `changes`, `decide`, `extract`), `secret` |
 | `describe()` | All of the above with `name`, `description`, `target` and `summary`, as one plain object for JSON |
 | `yaml()` | The YAML with `$extends` and overrides applied, `base` written out. It needs nothing else to run |

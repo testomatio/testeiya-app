@@ -447,7 +447,8 @@ class OldFormat {
         const example = op === "remove" ? `${field === "stages" || field === "prerequisites" ? field : field}: { $remove: [...] }` : `${field}: { ${now}: ... }`;
         this.fail(`${key} is now ${now}: write ${example}`, [...at, key]);
       }
-      this.operations(item, [...at, key]);
+      // An addition's name is the file's own, not an overlay key.
+      if (key !== "prepend" && key !== "append") this.operations(item, [...at, key]);
     }
   }
 

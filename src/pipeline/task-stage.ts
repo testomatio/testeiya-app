@@ -4,6 +4,8 @@ import { basename, join } from "node:path";
 import { UsageError } from "../model.js";
 import type { TaskOutcome, TaskRequest } from "../run.js";
 import { KILL_GRACE_MS, type Launched } from "./launcher.js";
+import { ContextReader } from "./decide-context.js";
+import { DecideContexts } from "./decide-contexts.js";
 import { log } from "./log.js";
 import { Stage, type Item, type StageContext } from "./stage.js";
 import { StageEnv } from "./stage-env.js";
@@ -33,7 +35,7 @@ export class TaskStage extends Stage {
     rmSync(join(dir, report), { force: true });
     rmSync(join(dir, envelope), { force: true });
 
-    const task = this.task(context, vars);
+    const task = await this.task(context, vars);
     if (this.spawns && process.env.TESTEIYA_PIPELINE_SPAWN === "1") return this.spawn(context, item, vars, task, report, envelope);
 
     const request = this.request(context, item, [join(dir, report), join(dir, envelope)], task);
@@ -136,8 +138,8 @@ export class TaskStage extends Stage {
     return args;
   }
 
-  /** The task, then where its files are, so the model never guesses a path. */
-  private task(context: StageContext, vars: Variables): string {
+  /** The task, the context its additions add, then where its files are, so the model never guesses a path. */
+  private async task(context: StageContext, vars: Variables): Promise<string> {
     const dir = this.dir(context);
     const lines = [`Stage folder: ${dir}`];
     const wanted = this.inputs();
@@ -149,7 +151,11 @@ export class TaskStage extends Stage {
     for (const input of absent) lines.push(`Not available: ${input} (${context.missing(input)})`);
     const last = this.lastRound(context);
     if (last) lines.push(last);
-    return `${this.text(context, vars).trim()}\n\n${lines.join("\n")}`;
+    const parts = [this.text(context, vars).trim()];
+    const added = context.added(this, vars).context;
+    if (!DecideContexts.isEmpty(added)) parts.push("Context for this stage:\n\n" + ContextReader.render(await new ContextReader(context.sources(this, vars)).read(added)));
+    parts.push(lines.join("\n"));
+    return parts.join("\n\n");
   }
 
   /** The task as written, `{{ }}` filled in with this item's variables. */

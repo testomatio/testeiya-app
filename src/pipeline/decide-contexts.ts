@@ -22,6 +22,13 @@ export class DecideContexts {
     return context;
   }
 
+  /** Every source of each, in order. */
+  static merge(...contexts: DecideContext[]): DecideContext {
+    const merged = DecideContexts.empty();
+    for (const context of contexts) for (const kind of DecideContexts.kinds) merged[kind].push(...context[kind]);
+    return merged;
+  }
+
   static isEmpty(context: DecideContext): boolean {
     return DecideContexts.kinds.every((kind) => context[kind].length === 0);
   }

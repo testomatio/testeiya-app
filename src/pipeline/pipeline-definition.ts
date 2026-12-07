@@ -2,7 +2,7 @@ import { ResolveFailed, type Document, type Marked as DocumentMark } from "scrip
 
 import { ExtractFields } from "../extract-fields.js";
 import { DecideContexts } from "./decide-contexts.js";
-import { DecideMarker, ExtractMarker, TaskMarker, type Marked } from "./markers.js";
+import { DecideMarker, ExtractMarker, ShellMarker, TaskMarker, type Marked } from "./markers.js";
 import { PipelineError } from "./pipeline-error.js";
 import type { DecideContext, InputUse, PipelineSpec } from "./spec.js";
 
@@ -128,6 +128,25 @@ export class PipelineDefinition {
   }
 }
 
+/** What a stage's additions add to one run: their context, and the commands around a `run!sh`. */
+export interface StageAdded {
+  context: DecideContext;
+  before: AddedCommand[];
+  after: AddedCommand[];
+}
+
+export interface AddedCommand {
+  /** The addition's name. */
+  name: string;
+  command: string;
+}
+
+interface Addition {
+  name: string;
+  run: unknown;
+  context: unknown;
+}
+
 /** One run's values of a pipeline: what passes, what runs, the texts with `{{ }}` filled in. */
 export class PipelineValues {
   constructor(
@@ -163,16 +182,51 @@ export class PipelineValues {
     return `when is false: ${formula ?? ""}`.trim();
   }
 
-  /** A stage's task, its question or what it extracts, `{{ }}` filled in. */
+  /** A stage's task, its question or what it extracts, with its additions, `{{ }}` filled in. */
   task(id: string): string {
-    return PipelineValues.text(this.stage(id).run);
+    return this.withAdditions(id, PipelineValues.text(this.stage(id).run));
   }
 
-  /** A stage's or a prerequisite's decide: the question and the context, `{{ }}` filled in. */
+  /** A stage's or a prerequisite's decide: the question, with a stage's additions, and the context, `{{ }}` filled in. */
   decide(id: string, prerequisite = false): { question: string; context: DecideContext } {
     const run = prerequisite ? PipelineValues.value((this.data.prerequisites as Raw | undefined)?.[id]) : this.stage(id).run;
     if (!(run instanceof DecideMarker)) return { question: "", context: DecideContexts.empty() };
-    return { question: String(run.question ?? ""), context: DecideContexts.read(run.context, String) };
+    const question = String(run.question ?? "");
+    return { question: prerequisite ? question : this.withAdditions(id, question), context: DecideContexts.read(run.context, String) };
+  }
+
+  /**
+   * What a stage's additions add for this run: those whose `$if!` holds, in order. The context
+   * of the `append` ones; and for a `run!sh` stage, the commands to run before and after its own.
+   */
+  added(id: string): StageAdded {
+    const prepend = this.additions(id, "prepend");
+    const append = this.additions(id, "append");
+    const commands = (additions: Addition[]) =>
+      additions.flatMap(({ name, run }) => (run instanceof ShellMarker && typeof run.command === "string" ? [{ name, command: run.command }] : []));
+    return {
+      context: DecideContexts.merge(...append.map(({ context }) => DecideContexts.read(context, String))),
+      before: commands(prepend),
+      after: commands(append),
+    };
+  }
+
+  /** The names of a stage's additions that apply to this run. */
+  applied(id: string): string[] {
+    return [...this.additions(id, "prepend"), ...this.additions(id, "append")].map(({ name }) => name);
+  }
+
+  /** The prepend texts, the text, the append texts, a blank line between each. */
+  private withAdditions(id: string, text: string): string {
+    const texts = (additions: Addition[]) => additions.map(({ run }) => PipelineValues.text(run).trim()).filter(Boolean);
+    return [...texts(this.additions(id, "prepend")), text, ...texts(this.additions(id, "append"))].join("\n\n");
+  }
+
+  /** A `$if!` that does not hold has dropped its addition from the map already. */
+  private additions(id: string, side: "prepend" | "append"): Addition[] {
+    const map = this.stage(id)[side];
+    if (!PipelineValues.isRecord(map)) return [];
+    return Object.entries(map).flatMap(([name, entry]) => (PipelineValues.isRecord(entry) ? [{ name, run: entry.run, context: entry.context }] : []));
   }
 
   /** What a prerequisite's `$value!extract` is to find, `{{ }}` filled in. */

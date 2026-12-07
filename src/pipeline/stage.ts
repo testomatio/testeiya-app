@@ -9,6 +9,7 @@ import { log } from "./log.js";
 import type { TaskRunner } from "../run.js";
 import type { Report } from "./report.js";
 import type { ContextSources } from "./decide-context.js";
+import type { StageAdded } from "./pipeline-definition.js";
 import type { DecideContext, StageSpec, StopOn } from "./spec.js";
 import { PipelineState, type ItemRecord, type StageRecord, type StageResult, type Status } from "./state.js";
 import { Variables } from "./variables.js";
@@ -205,7 +206,9 @@ export interface StageContext {
   task(stage: Stage, vars: Variables): string;
   /** A decide stage's question and context, `{{ }}` filled in with these variables. */
   decision(stage: Stage, vars: Variables): { question: string; context: DecideContext };
-  /** Where a decide stage's context is read from. */
+  /** What the stage's `prepend` and `append` add to this run: context, and commands around a `run!sh`. */
+  added(stage: Stage, vars: Variables): StageAdded;
+  /** Where a decide stage's context, and the context of an `append` addition, is read from. */
   sources(stage: Stage, vars: Variables): ContextSources;
   /** The folder holding an input: the folder of the stage that wrote it, `.` for the top, null when absent. */
   locate(input: string, reader: Stage): string | null;

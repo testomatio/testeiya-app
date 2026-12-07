@@ -6,6 +6,8 @@
 # `run!extract:` values to find. A prerequisite's `$value!sh:` (exits 0), `$value!file:` (paths exist),
 # `$value!changes:` (changed files match), `$value!decide:` (the answer is yes) and `$value!extract:` (values found)
 # are checks made before the first stage. `markers` gives the shape of what is written under `!decide` and `!extract`.
+# A stage's `prepend` and `append` hold named additions, kept by their `$if!`: a `run` marked like the stage's (text
+# for the task, the question or `what`; a command before or after a `run!sh`), and under `append` a `context`.
 
 $vars:
   '/[A-Z][A-Z0-9_]*/': { optional: true, about: Any environment variable, or one set with --set. }
@@ -26,8 +28,10 @@ $schema:
   Stage:
     key: id
     required: [id, run]
-    optional: [title, emoji, session, when, inputs*, outputs*, each_line, each_file, stopOn*:StopOn, continueOn:ContinueOn, optional, timeout]
+    optional: [title, emoji, session, when, inputs*, outputs*, each_line, each_file, stopOn*:StopOn, continueOn:ContinueOn, optional, timeout, prepend*:Addition, append*:Addition]
   StopOn: [fail, gate]
+  Addition:
+    optional: [run, context:Context]
   markers:
     decide: Decide
     extract: Extract
@@ -37,5 +41,6 @@ $schema:
   Context:
     optional: [stages+, sessions+, files+, sh+]
   Extract:
-    required: [what, values]
+    required: [what]
+    optional: [values]
   ContinueOn: [fail]
