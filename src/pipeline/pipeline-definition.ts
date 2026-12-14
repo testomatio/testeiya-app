@@ -187,6 +187,12 @@ export class PipelineValues {
     return this.withAdditions(id, PipelineValues.text(this.stage(id).run));
   }
 
+  /** A task stage's `print`, `{{ }}` filled in: how its answer looks. Empty when it has none. */
+  print(id: string): string {
+    const print = this.stage(id).print;
+    return print === undefined || print === null ? "" : String(print).trim();
+  }
+
   /** A stage's or a prerequisite's decide: the question, with a stage's additions, and the context, `{{ }}` filled in. */
   decide(id: string, prerequisite = false): { question: string; context: DecideContext } {
     const run = prerequisite ? PipelineValues.value((this.data.prerequisites as Raw | undefined)?.[id]) : this.stage(id).run;

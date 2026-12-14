@@ -140,6 +140,7 @@ Any other word means the pipeline is started by hand. The list is exported as
 | `continueOn` | `fail`: the stages after it run when it fails. The run still fails |
 | `optional` | `true`: its fail, break or timeout neither stops the pipeline nor fails the run |
 | `timeout` | `90s`, `30m`, `1h`, or seconds. Per item in a loop. Default: none |
+| `print` | A `run!task` stage only: how its answer looks, like `Bullet point list with the changes done`. It ends the task as an `## Output Format` section. `{{ }}` is filled in |
 | `prepend`, `append` | Named additions to `run`, each kept by its `$if!`. See [Adding to a stage](#adding-to-a-stage) |
 
 - A stage has one `run`: `run!task`, `run!sh`, `run!decide` or `run!extract`.
@@ -943,7 +944,7 @@ pipelines.parse("$extends: team-review\n", { name: "my-agent" });
 | `errors()` | A list of `PipelineError`. Empty when the pipeline is valid |
 | `isValid()` | `true` when there are no errors |
 | `inputs()` | Every variable a user can set |
-| `stages()` | The stages in order: `id`, `title`, `emoji`, `kind` (`task`, `run`, `decide`, `extract`), `text` (the task, command, question or `what`), `when`, `inputs`, `outputs`, `loop`; a decide stage's `decide` (`question`, `context`, `threshold`), an extract stage's `extract` (`what`, `values`), and `prepend`, `append` (`name`, `condition`, `run`, `context`) |
+| `stages()` | The stages in order: `id`, `title`, `emoji`, `kind` (`task`, `run`, `decide`, `extract`), `text` (the task, command, question or `what`), `when`, `inputs`, `outputs`, `loop`; a decide stage's `decide` (`question`, `context`, `threshold`), an extract stage's `extract` (`what`, `values`), a task stage's `print`, and `prepend`, `append` (`name`, `condition`, `run`, `context`) |
 | `prerequisites()` | The named checks: `message`, `scope`, `stages`, `env`, `checks` (`file`, `run`, `changes`, `decide`, `extract`), `secret` |
 | `describe()` | All of the above with `name`, `description`, `target` and `summary`, as one plain object for JSON |
 | `yaml()` | The YAML with `$extends` and overrides applied, `base` written out. It needs nothing else to run |

@@ -204,6 +204,8 @@ export interface StageContext {
   missing(input: string): string;
   /** A stage's task, `{{ }}` filled in with these variables. */
   task(stage: Stage, vars: Variables): string;
+  /** A task stage's `print`, `{{ }}` filled in with these variables. Empty when it has none. */
+  print(stage: Stage, vars: Variables): string;
   /** A decide stage's question and context, `{{ }}` filled in with these variables. */
   decision(stage: Stage, vars: Variables): { question: string; context: DecideContext };
   /** What the stage's `prepend` and `append` add to this run: context, and commands around a `run!sh`. */

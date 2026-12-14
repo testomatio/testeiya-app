@@ -120,6 +120,8 @@ export interface StageSpec {
   timeout?: string | number;
   each_line?: string;
   each_file?: string;
+  /** `print:` how a `run!task` stage's answer looks, `{{ }}` as written. It ends the task as `## Output Format`. */
+  print?: string;
   /** `prepend:` additions, before the stage's own text or command. */
   prepend?: StageAddition[];
   /** `append:` additions, after it. */
@@ -178,6 +180,8 @@ export interface StageView {
   decide?: DecideSpec;
   /** An extract stage: what it finds, and the values. */
   extract?: ExtractSpec;
+  /** A task stage: how its answer looks. */
+  print?: string;
   prepend?: StageAddition[];
   append?: StageAddition[];
 }

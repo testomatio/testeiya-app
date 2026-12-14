@@ -138,7 +138,7 @@ export class TaskStage extends Stage {
     return args;
   }
 
-  /** The task, the context its additions add, then where its files are, so the model never guesses a path. */
+  /** The task, the context its additions add, where its files are, so the model never guesses a path; last, how its answer looks. */
   private async task(context: StageContext, vars: Variables): Promise<string> {
     const dir = this.dir(context);
     const lines = [`Stage folder: ${dir}`];
@@ -157,6 +157,8 @@ export class TaskStage extends Stage {
     const added = context.added(this, vars).context;
     if (!DecideContexts.isEmpty(added)) parts.push("Context for this stage:\n\n" + ContextReader.render(await new ContextReader(context.sources(this, vars)).read(added)));
     parts.push(lines.join("\n"));
+    const print = context.print(this, vars);
+    if (print) parts.push(`## Output Format\n\n${print}`);
     return parts.join("\n\n");
   }
 
