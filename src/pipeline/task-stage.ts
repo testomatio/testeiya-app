@@ -148,7 +148,9 @@ export class TaskStage extends Stage {
     if (present.length > 0) lines.push(`Read these first: ${present.map((input) => join(dir, input)).join(", ")}`);
     const outputs = this.spec.outputs.map((output) => join(dir, output));
     if (outputs.length > 0) lines.push(`Write these files: ${outputs.join(", ")}`);
-    for (const input of absent) lines.push(`Not available: ${input} (${context.missing(input)})`);
+    if (present.length > 0) lines.push("These inputs belong to earlier stages: read them, never edit them.");
+    for (const input of absent) lines.push(`Not available: ${input} (${context.missing(input)}). Go on without it; do not make it yourself.`);
+    lines.push("Write only in the stage folder. Write each file once, complete; do not reread and rewrite it to polish.");
     const last = this.lastRound(context);
     if (last) lines.push(last);
     const parts = [this.text(context, vars).trim()];

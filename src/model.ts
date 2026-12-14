@@ -13,6 +13,9 @@ export const PROVIDER_KEYS: Array<{ provider: string; env: string }> = [
   { provider: "typesafe", env: "TYPESAFE_API_KEY" },
 ];
 
+/** Some catalogs set maxTokens to the whole context window; pi then asks for nearly all of it and the provider refuses. */
+export const MAX_OUTPUT_TOKENS = 65536;
+
 // Its own module, so the browser-safe pipeline parser can throw it without this one.
 export { UsageError };
 
@@ -40,7 +43,7 @@ export function resolveModel(runtime: ModelRuntime, explicit?: string, saved?: S
   if (!model) {
     throw new UsageError(`unknown model "${parsed.id}" for provider "${parsed.provider}"`);
   }
-  return requireAuth(runtime, model);
+  return requireAuth(runtime, { ...model, maxTokens: Math.min(model.maxTokens, MAX_OUTPUT_TOKENS) });
 }
 
 /**
