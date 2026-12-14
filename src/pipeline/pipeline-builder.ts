@@ -172,6 +172,11 @@ export class PipelineBuilder {
       if (!Duration.ms(value.timeout)) this.fail(`${where} timeout must look like 90s, 30m or 1h`, [...at, "timeout"]);
       stage.timeout = value.timeout as string | number;
     }
+    if (value.print !== undefined && value.print !== null) {
+      if (!(run instanceof TaskMarker)) this.fail(`${where}: print says how an agent's answer looks; only a run!task stage has one`, [...at, "print"]);
+      const print = this.written(value.print, `${where} print`, [...at, "print"], "task");
+      if (print?.trim()) stage.print = print;
+    }
     for (const side of ["prepend", "append"] as const) {
       const additions = this.additions(value[side], side, run, where, at);
       if (additions) stage[side] = additions;

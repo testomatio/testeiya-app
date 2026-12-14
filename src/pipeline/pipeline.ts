@@ -335,6 +335,7 @@ export class Pipeline {
       report,
       missing: (input) => this.whyMissing(input, run),
       task: (stage, vars) => run.definition.values(vars.toEnv()).task(stage.id),
+      print: (stage, vars) => run.definition.values(vars.toEnv()).print(stage.id),
       decision: (stage, vars) => run.definition.values(vars.toEnv()).decide(stage.id),
       added: (stage, vars) => run.definition.values(vars.toEnv()).added(stage.id),
       sources: (stage, vars) => ({

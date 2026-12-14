@@ -1214,6 +1214,29 @@ stages:
   assert.match(extracted.prompt, /^The deployment\n\nIts link is in a bot comment\./);
 });
 
+test("print ends a task stage's prompt as its output format; only a run!task stage has one", async () => {
+  const stage = (lines) => parse(`stages:\n  - id: a\n${lines}`);
+  assert.equal(stage("    run!task: hi\n    print: Bullet point list\n").stages[0].print, "Bullet point list");
+  assert.throws(() => stage("    run!sh: echo\n    print: Bullet point list\n"), /print says how an agent's answer looks; only a run!task stage has one/);
+  assert.throws(() => stage("    run!decide: { question: ok? }\n    print: yes\n"), /only a run!task stage has one/);
+
+  const { repo, log } = setup();
+  const file = write(repo, "pipe.yml", `
+stages:
+  - id: fix
+    run!task: Fix it.
+    print: "Bullet point list with changes done for PR {{ vars.PR }}"
+  - id: plain
+    run!task: Look at it.
+`);
+  const dir = join(repo, ".qa");
+  assert.equal(await inRepo(repo, () => new Pipeline({ name: file, dir, runTask: fakeTask(log), sets: { PR: "7" } }).run()), 0);
+  const fix = calledWith(log).find((call) => call.prompt?.startsWith("Fix it.")).prompt;
+  assert.match(fix, /^Fix it\.\n\n[^]*Stage folder:[^]*\n\n## Output Format\n\nBullet point list with changes done for PR 7$/);
+  const plain = calledWith(log).find((call) => call.prompt?.startsWith("Look at it.")).prompt;
+  assert.ok(!plain.includes("Output Format"));
+});
+
 test("a run!sh stage stops at the first command that fails: its append does not run", async () => {
   const { repo, log } = setup();
   const file = write(repo, "pipe.yml", `

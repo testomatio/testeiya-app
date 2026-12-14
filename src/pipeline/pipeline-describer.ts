@@ -54,6 +54,7 @@ export class PipelineDescriber {
     if (spec.timeout !== undefined) view.timeout = spec.timeout;
     if (spec.decide !== undefined) view.decide = spec.decide;
     if (spec.extract !== undefined) view.extract = spec.extract;
+    if (spec.print !== undefined) view.print = spec.print;
     if (spec.prepend !== undefined) view.prepend = spec.prepend;
     if (spec.append !== undefined) view.append = spec.append;
     return view;
