@@ -306,7 +306,8 @@ stages:
 - `npx scripted-yaml validate pipelines/*.yml --markers sh,file,changes --computed task,decide,extract` checks
   a file's shape; `npm run validate:pipelines` does it for the bundled ones.
 - `print:` says how a `run!task` stage's answer looks, `print: Bullet point list
-  of the changes done`. It ends the task as an `## Output Format` section.
+  of the changes done`. It ends the task as an `## Output Format` section, in
+  `<output_format>` tags, so it can hold Markdown.
 - `session: <name>` keeps a conversation. Stages with the same name share it.
   No `session` is a fresh one.
 - `each_line: file.txt` and `each_file: cases/*.md` run a stage once per item,

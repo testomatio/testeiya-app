@@ -1226,13 +1226,20 @@ stages:
   - id: fix
     run!task: Fix it.
     print: "Bullet point list with changes done for PR {{ vars.PR }}"
+  - id: markdown
+    run!task: List it.
+    print: |
+      ### Changes
+      - one per file
   - id: plain
     run!task: Look at it.
 `);
   const dir = join(repo, ".qa");
   assert.equal(await inRepo(repo, () => new Pipeline({ name: file, dir, runTask: fakeTask(log), sets: { PR: "7" } }).run()), 0);
   const fix = calledWith(log).find((call) => call.prompt?.startsWith("Fix it.")).prompt;
-  assert.match(fix, /^Fix it\.\n\n[^]*Stage folder:[^]*\n\n## Output Format\n\nBullet point list with changes done for PR 7$/);
+  assert.match(fix, /^Fix it\.\n\n[^]*Stage folder:[^]*\n\n## Output Format\n\nStrictly follow the proposed format:\n\n<output_format>\nBullet point list with changes done for PR 7\n<\/output_format>$/);
+  const markdown = calledWith(log).find((call) => call.prompt?.startsWith("List it.")).prompt;
+  assert.match(markdown, /<output_format>\n### Changes\n- one per file\n<\/output_format>$/);
   const plain = calledWith(log).find((call) => call.prompt?.startsWith("Look at it.")).prompt;
   assert.ok(!plain.includes("Output Format"));
 });

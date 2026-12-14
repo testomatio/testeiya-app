@@ -158,7 +158,7 @@ export class TaskStage extends Stage {
     if (!DecideContexts.isEmpty(added)) parts.push("Context for this stage:\n\n" + ContextReader.render(await new ContextReader(context.sources(this, vars)).read(added)));
     parts.push(lines.join("\n"));
     const print = context.print(this, vars);
-    if (print) parts.push(`## Output Format\n\n${print}`);
+    if (print) parts.push(`## Output Format\n\nStrictly follow the proposed format:\n\n<output_format>\n${print}\n</output_format>`);
     return parts.join("\n\n");
   }
 
