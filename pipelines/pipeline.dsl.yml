@@ -8,7 +8,7 @@
 # are checks made before the first stage. `markers` gives the shape of what is written under `!decide` and `!extract`.
 # A stage's `prepend` and `append` hold named additions, kept by their `$if!`: a `run` marked like the stage's (text
 # for the task, the question or `what`; a command before or after a `run!sh`), and under `append` a `context`.
-# A `run!task` stage's `print` says how its answer looks: it ends the task as `## Output Format`.
+# A `run!task` stage's `print` says how its answer looks: it ends the task as `## Output Format`, in `<output_format>` tags.
 
 $vars:
   '/[A-Z][A-Z0-9_]*/': { optional: true, about: Any environment variable, or one set with --set. }

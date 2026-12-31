@@ -140,7 +140,7 @@ Any other word means the pipeline is started by hand. The list is exported as
 | `continueOn` | `fail`: the stages after it run when it fails. The run still fails |
 | `optional` | `true`: its fail, break or timeout neither stops the pipeline nor fails the run |
 | `timeout` | `90s`, `30m`, `1h`, or seconds. Per item in a loop. Default: none |
-| `print` | A `run!task` stage only: how its answer looks, like `Bullet point list with the changes done`. It ends the task as an `## Output Format` section. `{{ }}` is filled in |
+| `print` | A `run!task` stage only: how its answer looks, like `Bullet point list with the changes done`. It ends the task as an `## Output Format` section that asks to follow it strictly, wrapped in `<output_format>` tags, so it can hold Markdown: write a multi-line one with `\|`. `{{ }}` is filled in |
 | `prepend`, `append` | Named additions to `run`, each kept by its `$if!`. See [Adding to a stage](#adding-to-a-stage) |
 
 - A stage has one `run`: `run!task`, `run!sh`, `run!decide` or `run!extract`.
@@ -149,6 +149,32 @@ Any other word means the pipeline is started by hand. The list is exported as
   are plain text, no `{{ }}`.
 - Explorbot, the reporter and test runners are plain `run!sh` commands. They have
   no stage type of their own.
+
+`print` can hold Markdown, headings included:
+
+```yaml
+- id: fix
+  run!task: Fix the failing tests.
+  print: |
+    ### Changes
+    - one bullet per file changed, with why
+
+    ### Not fixed
+    - each test still failing, and what blocks it
+```
+
+The task then ends with:
+
+```
+## Output Format
+
+Strictly follow the proposed format:
+
+<output_format>
+### Changes
+...
+</output_format>
+```
 
 ## Prerequisites
 
