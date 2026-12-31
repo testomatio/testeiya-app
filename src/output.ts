@@ -144,7 +144,9 @@ export function defaultHeader(): string {
 
 /** What signs the report when the caller writes no footer of their own. */
 export function defaultFooter(model: string): string {
-  return `*🧚🏻‍♀️ Provided by [Testeiya QA Agent](https://testomat.ai/testeiya) & ${modelName(model)}*`;
+  let by = "[Testeiya QA Agent](https://testomat.ai/testeiya)";
+  if (model) by += ` & ${modelName(model)}`;
+  return `*🧚🏻‍♀️ Provided by ${by}*`;
 }
 
 /** The pull request or issue `preflight` resolved, when the report is a comment on one. */

@@ -1,9 +1,9 @@
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import { UsageError } from "../model.js";
 import { parseDestinations, preflight } from "../output.js";
-import type { TaskRequest } from "../run.js";
+import { postReport, type TaskRequest } from "../run.js";
 
 /**
  * Where the pipeline's report goes. Only the reporting stage gets these
@@ -66,6 +66,15 @@ export class Report {
     if (options.noDefaultFooter) request.noDefaultFooter = true;
     if (this.verdict) request.verdict = this.verdict.status;
     if (this.verdict?.reason) request.reason = this.verdict.reason;
+  }
+
+  /** Posts the report a command wrote. Returns why it could not. */
+  async post(report: string, status: "pass" | "fail", reason?: string): Promise<string | null> {
+    this.copy(report);
+    if (!this.passed.length) return null;
+    const request: TaskRequest = { prompt: "", outputs: [], reason };
+    this.fill(request);
+    return postReport(request, readFileSync(report, "utf8"), status);
   }
 
   // The stage already writes its own markdown report, and a task takes only one.
