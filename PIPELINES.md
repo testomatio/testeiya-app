@@ -604,6 +604,7 @@ Each stage leaves its own files:
 | `<id>.md` | agent | the stage's report |
 | `<id>.json` | agent | status, reason, tokens, session id |
 | `<id>.log` | command | stdout and stderr |
+| `<id>.md` | command | the stage's report, when the command writes it to `$STAGE_DIR` |
 
 - A later stage reads them by name: `inputs: [review.md]`.
 - Before a stage runs, each input is linked into its folder, from the last
@@ -684,7 +685,9 @@ the file: the runner adds it.
 - It explains the pipeline's verdict and never changes it.
 - It runs after the last stage, and after a stage that stopped the pipeline. Not
   after Ctrl-C, and not when the run was skipped.
-- A one-stage pipeline has no summary. That stage's report is the report.
+- A one-stage pipeline has no summary. That stage's report is the report. A
+  command's is sent as written, no agent reads it:
+  `run!sh: npx lintobot --diff origin/main -o "$STAGE_DIR/lint.md"`.
 
 ## Stopping
 

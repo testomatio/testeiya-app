@@ -39,6 +39,30 @@ export async function runTask(request: TaskRequest, control: TaskControl = {}): 
   return execute(await prepareTask(request, process.cwd()), control);
 }
 
+/** Delivers a report no agent wrote as a task delivers its own: signed, in its thread. Returns why it could not. */
+export async function postReport(request: TaskRequest, report: string, status: "pass" | "fail"): Promise<string | null> {
+  const destinations = parseDestinations(request.outputs);
+  if (typeof destinations === "string") return destinations;
+  const unreachable = await preflight(destinations);
+  if (unreachable) return unreachable;
+  const posts = postsOnGithub(destinations);
+  const { commit } = await new Git(process.cwd()).repo();
+  const stamp = marks({}, threadName(request.thread ?? process.env.TESTEIYA_THREAD), commit, posts);
+  const earlier = await threadComments(commentNumber(destinations), stamp.thread);
+  const envelope: RunEnvelope = {
+    status,
+    reason: request.reason ?? null,
+    report: sign(report, request, "", stamp, posts),
+    reportPath: null,
+    model: "",
+    steps: 0,
+    tokens: { input: 0, output: 0 },
+    durationMs: 0,
+    sessionId: null,
+  };
+  return deliver(destinations, envelope, { earlier, thread: stamp.thread });
+}
+
 /** Everything a task needs, checked before a single token is spent. */
 export async function prepareTask(request: TaskRequest, cwd: string): Promise<PrintOptions> {
   let destinations = parseDestinations(request.outputs, request.json);
@@ -258,7 +282,7 @@ export function exitCode(
 // once, before anything is delivered.
 function sign(
   report: string | null,
-  options: PrintOptions,
+  options: Signature,
   model: string,
   fields: MarkerFields,
   inThread: boolean
@@ -270,7 +294,7 @@ function sign(
 // The thread and the commit are what a later round matches and diffs against,
 // so they are stamped only where a thread exists to match them in.
 function marks(
-  options: PrintOptions,
+  options: { sessionId?: string | null },
   thread: string,
   commit: string | null,
   inThread: boolean
@@ -284,7 +308,7 @@ function marks(
 }
 
 // Every report says what wrote it, until someone says otherwise.
-function footerFor(options: PrintOptions, model: string): string | undefined {
+function footerFor(options: Signature, model: string): string | undefined {
   if (options.footer !== undefined) return options.footer;
   if (options.noDefaultFooter) return undefined;
   if (process.env.TESTEIYA_NO_DEFAULT_FOOTER) return undefined;
@@ -292,7 +316,7 @@ function footerFor(options: PrintOptions, model: string): string | undefined {
 }
 
 // A posted comment opens with the logo, so a reader knows whose answer it is.
-function headerFor(options: PrintOptions, inThread: boolean): string | undefined {
+function headerFor(options: Signature, inThread: boolean): string | undefined {
   if (options.header !== undefined) return options.header;
   if (!inThread) return undefined;
   if (options.noDefaultFooter) return undefined;
@@ -552,6 +576,8 @@ export class TaskAbort {
     return "interrupted";
   }
 }
+
+type Signature = Pick<TaskRequest, "header" | "footer" | "noDefaultFooter">;
 
 export interface TaskRequest extends SessionArgs {
   prompt: string;

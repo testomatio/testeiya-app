@@ -291,6 +291,34 @@ stages:
   assert.ok(existsSync(join(repo, "out/final.md")));
 });
 
+test("a one-stage command posts the report it wrote, folding its thread's earlier comment", async () => {
+  const { repo } = setup();
+  const bin = join(repo, "bin");
+  mkdirSync(bin);
+  const old = { id: "OLD", body: "<!-- testeiya thread=demo -->\nold", isMinimized: false };
+  writeFileSync(join(bin, "thread.json"), JSON.stringify({ data: { repository: { issueOrPullRequest: { comments: { nodes: [old, { id: "PERSON", body: "hi" }] } } } } }));
+  writeFileSync(join(bin, "gh"), `#!/bin/sh\necho "$*" >> "${bin}/calls"\ncase "$*" in *issueOrPullRequest*) cat "${bin}/thread.json" ;; *comments\\ --input*) cat > "${bin}/posted.json" ;; esac\n`, { mode: 0o755 });
+  const file = write(repo, "lint.yml", `
+name: lint
+stages:
+  - id: lint
+    run!sh: echo "2 warnings" > "$STAGE_DIR/lint.md"; exit 1
+`);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  const dir = join(repo, ".lint");
+  const code = await inRepo(repo, () => new Pipeline({ name: file, dir, outputs: ["gh:comment#7"], thread: "demo" }).run()).finally(() => (process.env.PATH = path));
+  assert.equal(code, 1);
+  assert.equal(readJson(join(dir, "pipeline.json")).stages[0].report, "1-lint/lint.md");
+  const { body } = readJson(join(bin, "posted.json"));
+  assert.ok(body.startsWith("<!-- testeiya thread=demo "));
+  assert.match(body, /\n2 warnings\n/);
+  const calls = readFileSync(join(bin, "calls"), "utf8");
+  assert.match(calls, /issues\/7\/comments/);
+  assert.match(calls, /minimizeComment.*id=OLD/);
+  assert.doesNotMatch(calls, /id=PERSON/);
+});
+
 test("each stage works in a numbered folder, reading earlier folders through links", async () => {
   const { repo, runTask } = setup();
   const filler = Array.from({ length: 8 }, (_, index) => `  - id: step-${index}\n    title: step-${index}\n    emoji: 🔹\n    run!sh: "true"\n`).join("");
